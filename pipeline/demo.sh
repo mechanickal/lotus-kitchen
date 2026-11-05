@@ -96,6 +96,7 @@ pause "the founder sends a request"
 
 step "2/6  Founder: \"$REQUEST\""
 note "intake -> plan -> typed ops -> risk score -> stage on WordPress -> QA -> message to founder"
+[[ -n "$LIVE" ]] && note "live model: several API calls in a row, usually 30-90 s in total (progress below)"
 OUT="$(lotus demo "$REQUEST" "${MODEL_ARGS[@]}" --wp "$LOTUS_WP_URL")"
 printf '%s\n' "$OUT" | redact
 # One founder message can hold several requests (e.g. headline + button): each gets its own

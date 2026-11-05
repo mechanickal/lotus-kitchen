@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,6 +109,17 @@ class AnthropicProvider:
         }
         if self._effort.get(call.agent):
             output_config["effort"] = self._effort[call.agent]
+        # Live calls take seconds each and one founder request makes several, so report progress on
+        # stderr (stdout stays clean for callers that capture it). LOTUS_PROGRESS=0 silences it.
+        progress = os.environ.get("LOTUS_PROGRESS", "1") != "0"
+        started = time.monotonic()
+        if progress:
+            print(
+                f"  ... {call.agent} (effort {self._effort.get(call.agent, 'default')})",
+                end="",
+                file=sys.stderr,
+                flush=True,
+            )
         try:
             response = self._client.messages.create(
                 model=self.model,
@@ -123,6 +136,9 @@ class AnthropicProvider:
             raise ProviderError(f"{call.agent}: API error {exc.status_code}: {exc.message}") from exc
         except anthropic.APIConnectionError as exc:
             raise ProviderError(f"{call.agent}: cannot reach the API") from exc
+        finally:
+            if progress:
+                print(f" {time.monotonic() - started:.1f}s", file=sys.stderr, flush=True)
 
         if response.stop_reason == "refusal":
             details = getattr(response, "stop_details", None)
