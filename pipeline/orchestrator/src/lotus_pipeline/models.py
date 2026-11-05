@@ -15,7 +15,7 @@ from enum import Enum
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
 from .llm import AgentCall, Provider
-from .schema import validate
+from .schema import api_shape, from_api_shape, validate
 
 MAX_REPORTED_ERRORS = 10
 
@@ -278,6 +278,15 @@ def structured_call(
     """Call `agent`, validate its JSON, and allow exactly one repair round."""
     messages = [{"role": "user", "content": user}]
     errors: list[str] = []
+    if api_schema is None:
+        # Send the API-friendly shape and map its "does not apply" values back before validating.
+        api_schema = api_shape(schema)
+        agent_normalize = normalize
+        normalize = (
+            (lambda data: from_api_shape(data, schema))
+            if agent_normalize is None
+            else (lambda data: agent_normalize(from_api_shape(data, schema)))
+        )
     for attempt in range(2):
         call = AgentCall(
             agent=agent,

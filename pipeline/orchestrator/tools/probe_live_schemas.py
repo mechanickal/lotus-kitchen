@@ -2,7 +2,7 @@
 
     PYTHONPATH=src python3 tools/probe_live_schemas.py        # needs ANTHROPIC_API_KEY and LOTUS_MODEL
 
-Each call has its own timeout and no retries, so a schema the API cannot compile shows up as a
+The schemas are exactly what the pipeline sends. Each call has its own timeout and no retries, so a schema the API cannot compile shows up as a
 timeout or an error on its own line instead of a silent multi-minute wait inside the pipeline.
 """
 
@@ -20,10 +20,10 @@ from lotus_pipeline.llm import MODEL_ENV
 TIMEOUT_S = float(os.environ.get("PROBE_TIMEOUT", "60"))
 SCHEMAS = {
     "intake": schema.INTAKE_API_SCHEMA,
-    "context": schema.CONTEXT_SCHEMA,
-    "planner": schema.PLAN_SCHEMA,
-    "qa": schema.VERDICT_SCHEMA,
-    "notifier": schema.NOTIFIER_SCHEMA,
+    "context": schema.api_shape(schema.CONTEXT_SCHEMA),
+    "planner": schema.api_shape(schema.PLAN_SCHEMA),
+    "qa": schema.api_shape(schema.VERDICT_SCHEMA),
+    "notifier": schema.api_shape(schema.NOTIFIER_SCHEMA),
 }
 
 

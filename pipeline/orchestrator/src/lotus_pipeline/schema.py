@@ -26,7 +26,11 @@ BLOCK_ALLOWLIST = (
 PLAN_OPS = ("set_setting", "set_post_meta", "upsert_post_blocks", "create_draft", "set_featured_image", "escalate")
 
 # Keywords the structured-output API rejects; they are validated locally instead.
-_API_UNSUPPORTED = {"minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems", "pattern"}
+_API_UNSUPPORTED = {"minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems", "pattern", "x-keep-null"}
+
+# Marks a nullable property where "" is a real value (a setting cleared to empty), so api_shape()
+# must keep `null` as the "does not apply" value instead of mapping "" to it.
+_KEEP_NULL = "x-keep-null"
 
 
 def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
@@ -104,8 +108,8 @@ PLAN_OP_SCHEMA = _obj(
     {
         "op": {"type": "string", "enum": list(PLAN_OPS)},
         "key": _nullable(STR),
-        "from": _nullable(STR),
-        "to": _nullable(STR),
+        "from": {**_nullable(STR), _KEEP_NULL: True},
+        "to": {**_nullable(STR), _KEEP_NULL: True},
         "post_id": _nullable({"type": "integer", "minimum": 1}),
         "base_rev": _nullable({"type": "integer", "minimum": 0}),
         "title": _nullable(STR),
@@ -159,6 +163,81 @@ def for_api(schema: dict[str, Any]) -> dict[str, Any]:
         return node
 
     return strip(copy.deepcopy(schema))
+
+
+def _null_branch(node: Any) -> dict[str, Any] | None:
+    """The non-null schema of a nullable `anyOf: [X, {"type": "null"}]`, else None."""
+    if isinstance(node, dict) and isinstance(node.get("anyOf"), list) and len(node["anyOf"]) == 2:
+        branches = [b for b in node["anyOf"] if b != {"type": "null"}]
+        if len(branches) == 1:
+            return branches[0]
+    return None
+
+
+_NOT_APPLICABLE = {
+    "string": "Use an empty string when this does not apply.",
+    "integer": "Use -1 when this does not apply.",
+    "array": "Use an empty list when this does not apply.",
+}
+
+
+def api_shape(schema: dict[str, Any]) -> dict[str, Any]:
+    """Copy of `schema` that the structured-output API compiles quickly.
+
+    Optional and nullable (union) properties make compilation expensive: a schema with a few dozen
+    of them timed out live. Here every object property is required and every nullable property
+    `anyOf: [X, null]` becomes plain X whose description names a "does not apply" value ("", -1,
+    []). from_api_shape() turns those values back into None, so the local schema stays the contract.
+    Unions that are not simply nullable are left alone.
+    """
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        inner = _null_branch(node)
+        if inner is not None and node.get(_KEEP_NULL):
+            return {key: walk(value) for key, value in node.items()}
+        if inner is not None:
+            flat = walk(inner)
+            hint = _NOT_APPLICABLE.get(flat.get("type")) if isinstance(flat.get("type"), str) else None
+            if hint:
+                flat = {**flat, "description": hint}
+            return flat
+        out = {key: walk(value) for key, value in node.items()}
+        if out.get("type") == "object" and "properties" in out:
+            out["required"] = list(out["properties"])
+        return out
+
+    return walk(copy.deepcopy(schema))
+
+
+def from_api_shape(data: Any, schema: dict[str, Any]) -> Any:
+    """Undo api_shape(): "does not apply" values of nullable properties become None again.
+
+    Strings "" and lists [] become None; integers below the local minimum (or below 0 when there is
+    none, i.e. the -1 sentinel) become None. Anything else is returned unchanged for validation.
+    """
+    inner = _null_branch(schema)
+    if inner is not None:
+        kind = inner.get("type")
+        if data is None or schema.get(_KEEP_NULL):
+            return data
+        if kind == "string" and data == "":
+            return None
+        if kind == "array" and data == []:
+            return None
+        if kind == "integer" and isinstance(data, int) and not isinstance(data, bool):
+            if data < inner.get("minimum", 0):
+                return None
+        return from_api_shape(data, inner)
+    if isinstance(data, dict) and schema.get("type") == "object":
+        props = schema.get("properties", {})
+        return {key: from_api_shape(value, props[key]) if key in props else value for key, value in data.items()}
+    if isinstance(data, list) and isinstance(schema.get("items"), dict):
+        return [from_api_shape(item, schema["items"]) for item in data]
+    return data
 
 
 def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
