@@ -1,0 +1,82 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "fix_link",
+     "entities": {
+      "target": "brunch page link on the homepage"
+     },
+     "quotes": [
+      "the link to the brunch page on the homepage is broken"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "fix_link",
+     "entities": {
+      "target": "brunch page link on the homepage"
+     },
+     "quotes": [
+      "the link to the brunch page on the homepage is broken"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "fix_link",
+     "entities": {
+      "target": "brunch page link on the homepage"
+     },
+     "quotes": [
+      "the link to the brunch page on the homepage is broken"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "weekend brunch",
+    "homepage menu card links",
+    "/weekend-brunch/"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 2,
+   "ops": [
+    {
+     "op": "escalate",
+     "description": "The Weekend Brunch card on the home page is hard-coded in front-page.php (inventory: menu-cards). The /weekend-brunch/ page exists (post 8); check the card's link and fix the template.",
+     "evidence": [
+      "inventory:menu-cards",
+      "post:8"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Menu card links are hard-coded in the theme template, so this is Tier 2 work for the agency team.",
+   "injection_suspected": false
+  }
+ ]
+}

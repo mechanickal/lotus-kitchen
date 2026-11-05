@@ -1,0 +1,90 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_address",
+     "entities": {
+      "address": "23 Tanjong Pagar Road"
+     },
+     "quotes": [
+      "we moved to 23 Tanjong Pagar Road"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_address",
+     "entities": {
+      "address": "23 Tanjong Pagar Road"
+     },
+     "quotes": [
+      "we moved to 23 Tanjong Pagar Road"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_address",
+     "entities": {
+      "address": "23 Tanjong Pagar Road"
+     },
+     "quotes": [
+      "we moved to 23 Tanjong Pagar Road"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "restaurant address location",
+    "where we are",
+    "Orchard Road"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "address",
+     "from": "1 Orchard Road, Singapore",
+     "to": "23 Tanjong Pagar Road, Singapore",
+     "evidence": [
+      "settings:address",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [
+    {
+     "ref": "post:10",
+     "text": "Book a Table: \"Book a table at Lotus Kitchen on Orchard Road.\"",
+     "suggestion": "This page still says Orchard Road. Update it too?"
+    }
+   ],
+   "constraints_applied": [],
+   "rationale": "The address renders from the address setting (Visit us + every footer). Kept the ', Singapore' suffix used today. Address changes are always reviewed by staff.",
+   "injection_suspected": false
+  }
+ ]
+}

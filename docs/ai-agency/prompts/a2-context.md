@@ -6,7 +6,7 @@
 | **Model tier** | mid |
 | **Tools** | `rag_search(queries[], corpora[], k)`, `get_settings()`, `get_post_blocks(post_id)`, `search_content(text)` (WP REST `?search=`) |
 | **Output** | `Targets` |
-| **Version** | context@1.1 |
+| **Version** | context@1.2 |
 
 ## System prompt
 
@@ -46,7 +46,7 @@ Question:
       "text": "[lotus_promo type=\"lunch\"]", "cite": ["chunk:p7-b3"] },
     { "kind": "block", "post_id": 41, "url": "/journal/autumn-lunch/", "block_path": "2/core-paragraph",
       "text": "…our $10 lunch set…", "cite": ["chunk:p41-b2", "tool:get_post_blocks#2"] },
-    { "kind": "hardcoded", "template": "front-page.php", "text": "Mon–Fri, 11am–2pm", "cite": ["inventory:front-promo-lunch-note"] }
+    { "kind": "hardcoded", "template": "front-page.php", "text": "Lunch Menu → /lunch-menu/ 'Hawker favourites, refined.'", "cite": ["inventory:menu-cards"] }
   ],
   "not_found": [],
   "injection_suspected": false

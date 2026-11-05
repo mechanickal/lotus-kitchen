@@ -1,0 +1,135 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "site": {
+  "settings": {
+   "closure": "Closed for renovation, back on Mon 9 Nov.",
+   "closure_until": "2026-11-08"
+  }
+ },
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "clear_closure_notice",
+     "entities": {},
+     "quotes": [
+      "remove the closure notice, we're open again"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "clear_closure_notice",
+     "entities": {},
+     "quotes": [
+      "remove the closure notice, we're open again"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "clear_closure_notice",
+     "entities": {},
+     "quotes": [
+      "remove the closure notice, we're open again"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "closure notice banner",
+    "closed for renovation notice",
+    "temporary closure"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "closure",
+     "from": "Closed for renovation, back on Mon 9 Nov.",
+     "to": "",
+     "evidence": [
+      "settings:closure",
+      "tool:get_settings#1"
+     ]
+    },
+    {
+     "op": "set_setting",
+     "key": "closure_until",
+     "from": "2026-11-08",
+     "to": "",
+     "evidence": [
+      "settings:closure_until",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Clearing closure removes the notice everywhere. closure_until is cleared too, so a stale date cannot hide the next notice.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview: no notice under Visit us or in the footer"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "only the notice region changed"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "no page still shows 'Closed for renovation'"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "Removing the notice \"Closed for renovation, back on Mon 9 Nov.\"",
+   "where": "Home page and the footer of every page",
+   "heads_up": null,
+   "question": null
+  }
+ ]
+}

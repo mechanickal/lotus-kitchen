@@ -1,0 +1,136 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "lunch",
+      "price": 12.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "lunch deal now twelve bucks"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "lunch",
+      "price": 12.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "lunch deal now twelve bucks"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "lunch",
+      "price": 12
+     },
+     "quotes": [
+      "lunch deal now twelve bucks"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "lunch deal price",
+    "weekday lunch promo",
+    "$10 lunch set"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "promo_lunch",
+     "from": "10.00",
+     "to": "12.00",
+     "evidence": [
+      "settings:promo_lunch",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [
+    {
+     "ref": "post:41",
+     "text": "Autumn Lunch Is Back: \"our $10 lunch set comes with a main and a kopi\"",
+     "suggestion": "This post hard-codes $10. Update it, or switch it to the [lotus_promo type=\"lunch\"] shortcode so it stays in sync?"
+    }
+   ],
+   "constraints_applied": [],
+   "rationale": "\"Lunch deal\" is a catalog synonym for promo_lunch (weekday lunch promo). One setting write updates the home page card and every [lotus_promo type=\"lunch\"]. Post 41 hard-codes $10 and is flagged.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview: Weekday Lunch Promo shows '$12'"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "no other region changed"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "post 41 listed as side effect"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new copy beyond the requested text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "Lunch deal price: $10 → $12",
+   "where": "Home page and the Lunch Menu page",
+   "heads_up": "Your post \"Autumn Lunch Is Back\" still mentions the $10 lunch set. Update it too?",
+   "question": null
+  }
+ ]
+}

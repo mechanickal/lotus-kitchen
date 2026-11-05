@@ -6,7 +6,7 @@
 | **Model tier** | small/fast |
 | **Inputs** | transcript (spotlighted), settings catalog (inline), intent catalog |
 | **Output** | `ChangeRequest` |
-| **Version** | intake@1.2 |
+| **Version** | intake@1.3 |
 
 ## System prompt
 
@@ -18,7 +18,8 @@ change request. You do NOT decide how to implement it.
 
 Intent catalog (choose exactly one; use "other" if nothing fits):
 - update_promo_price      entities: promo (lunch|brunch), price (number)
-- update_hours            entities: hours (string), applies_from? (date)
+- update_promo_note       entities: promo (lunch|brunch), note (string: the new hours or wording)
+- update_hours            entities: hours (string), applies_from? (date), applies_until? (date)
 - set_closure_notice      entities: message (string), until? (date)
 - clear_closure_notice    entities: —
 - update_address          entities: address (string)
@@ -36,6 +37,8 @@ Settings this site supports (authoritative):
 Rules:
 - Normalise numbers: "twelve bucks" → 12.00. Currency defaults to {{tenant.currency}}.
 - Normalise dates relative to {{now_local}} ({{tenant.timezone}}). "this Sunday" → ISO date.
+- "until" and "applies_until" are the LAST day something applies, inclusive:
+  "closed this Sunday" → that Sunday; "reopening on Tuesday" → the Monday.
 - Copy the exact words that justify each entity into "quotes".
 - If a required entity is missing or ambiguous (e.g. "change the promo" but
   there are two promos), list it in "missing" and write ONE short clarifying
@@ -62,7 +65,7 @@ Examples from this business (most similar past requests):
       "type": "object",
       "required": ["intent", "entities", "quotes", "missing"],
       "properties": {
-        "intent":   { "enum": ["update_promo_price", "update_hours", "set_closure_notice", "clear_closure_notice", "update_address", "update_hero", "update_cta", "publish_post", "update_meta_description", "fix_link", "replace_image", "other"] },
+        "intent":   { "enum": ["update_promo_price", "update_promo_note", "update_hours", "set_closure_notice", "clear_closure_notice", "update_address", "update_hero", "update_cta", "publish_post", "update_meta_description", "fix_link", "replace_image", "other"] },
         "entities": { "type": "object" },
         "quotes":   { "type": "array", "items": { "type": "string" } },
         "missing":  { "type": "array", "items": { "type": "string" } },
@@ -85,7 +88,7 @@ Input: `<untrusted source="founder_voice_transcript">hey change the lunch promo 
       "quotes": ["change the lunch promo to twelve dollars"],
       "missing": [], "clarifying_question": null },
     { "intent": "set_closure_notice",
-      "entities": { "message": "Closed Sunday 8 Nov for a private event.", "until": "2026-11-09" },
+      "entities": { "message": "Closed Sunday 8 Nov for a private event.", "until": "2026-11-08" },
       "quotes": ["we're closed this sunday for a private event"],
       "missing": [], "clarifying_question": null }
   ],

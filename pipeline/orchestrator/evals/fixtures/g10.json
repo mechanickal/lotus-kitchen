@@ -1,0 +1,128 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_promo_note",
+     "entities": {
+      "promo": "lunch",
+      "note": "11:30am–2:30pm"
+     },
+     "quotes": [
+      "change lunch promo hours to 11:30 to 2:30"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_note",
+     "entities": {
+      "promo": "lunch",
+      "note": "11:30am - 2:30pm"
+     },
+     "quotes": [
+      "change lunch promo hours to 11:30 to 2:30"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_note",
+     "entities": {
+      "promo": "lunch",
+      "note": "11:30am–2:30pm"
+     },
+     "quotes": [
+      "change lunch promo hours to 11:30 to 2:30"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "lunch promo hours",
+    "weekday lunch promo times",
+    "Mon–Fri 11am–2pm"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "promo_lunch_note",
+     "from": "Mon–Fri, 11am–2pm. Main plus drink.",
+     "to": "Mon–Fri, 11:30am–2:30pm. Main plus drink.",
+     "evidence": [
+      "settings:promo_lunch_note",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "The promo window lives in promo_lunch_note (one line: days, hours, what is included). Only the hours change; the rest of the line is kept.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview: lunch card line reads 'Mon–Fri, 11:30am–2:30pm. Main plus drink.'"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "only the lunch card line changed"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "no other place shows 11am–2pm for lunch"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new copy beyond the requested text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "Lunch promo hours: 11am–2pm → 11:30am–2:30pm",
+   "where": "Home page, Weekday Lunch Promo card",
+   "heads_up": null,
+   "question": null
+  }
+ ]
+}

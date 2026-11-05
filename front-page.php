@@ -7,8 +7,8 @@
 </div></section>
 
 <div class="wrap promos">
-  <div class="card"><h3>Weekday Lunch Promo</h3><div class="price"><?php echo esc_html(lotus_money(lotus('promo_lunch'))); ?></div><p>Mon–Fri, 11am–2pm. Main plus drink.</p></div>
-  <div class="card"><h3>Weekend Brunch Promo</h3><div class="price"><?php echo esc_html(lotus_money(lotus('promo_brunch'))); ?></div><p>Sat–Sun, 10am–2pm. Shared plates.</p></div>
+  <div class="card"><h3>Weekday Lunch Promo</h3><div class="price"><?php echo esc_html(lotus_price('promo_lunch')); ?></div><p><?php echo esc_html(lotus('promo_lunch_note')); ?></p></div>
+  <div class="card"><h3>Weekend Brunch Promo</h3><div class="price"><?php echo esc_html(lotus_price('promo_brunch')); ?></div><p><?php echo esc_html(lotus('promo_brunch_note')); ?></p></div>
 </div>
 
 <div class="wrap cards">
@@ -19,7 +19,7 @@
 
 <div class="wrap visit">
   <div><h2>Visit us</h2><p><?php echo esc_html(lotus('address')); ?></p><p><?php echo esc_html(lotus('hours')); ?></p>
-    <?php if (lotus('closure')) : ?><p class="notice"><?php echo esc_html(lotus('closure')); ?></p><?php endif; ?></div>
+    <?php if (lotus_closure_active()) : ?><p class="notice"><?php echo esc_html(lotus('closure')); ?></p><?php endif; ?></div>
   <div><h2>From the journal</h2>
     <?php foreach (get_posts(['numberposts' => 3]) as $p) : ?>
       <a class="post-link" href="<?php echo esc_url(get_permalink($p)); ?>"><?php echo esc_html(get_the_title($p)); ?></a>

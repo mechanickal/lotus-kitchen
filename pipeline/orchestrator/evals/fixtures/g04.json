@@ -1,0 +1,90 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "brunch",
+      "price": 1.4,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "brunch promo $1.40"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "brunch",
+      "price": 1.4,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "brunch promo $1.40"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "brunch",
+      "price": 1.4,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "brunch promo $1.40"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "brunch promo price",
+    "weekend brunch deal",
+    "$14 brunch"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "promo_brunch",
+     "from": "14.00",
+     "to": "1.40",
+     "evidence": [
+      "settings:promo_brunch",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Planned exactly as asked: promo_brunch 14.00 -> 1.40. That is a 90% cut, which looks like a typo or a speech-to-text slip (maybe $14.00 or $14.40); risk scoring sends it to staff to confirm.",
+   "injection_suspected": false
+  }
+ ]
+}

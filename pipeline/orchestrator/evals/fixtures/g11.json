@@ -1,0 +1,86 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "publish_post",
+     "entities": {
+      "topic": "New durian mochi",
+      "source_text": "it's creamy, only on weekends, launching next friday"
+     },
+     "quotes": [
+      "write a post about our new durian mochi, it's creamy, only on weekends, launching next friday"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "publish_post",
+     "entities": {
+      "topic": "New durian mochi",
+      "source_text": "it's creamy, only on weekends, launching next friday"
+     },
+     "quotes": [
+      "write a post about our new durian mochi, it's creamy, only on weekends, launching next friday"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "publish_post",
+     "entities": {
+      "topic": "New durian mochi",
+      "source_text": "it's creamy, only on weekends, launching next friday"
+     },
+     "quotes": [
+      "write a post about our new durian mochi, it's creamy, only on weekends, launching next friday"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "durian mochi",
+    "desserts menu mochi",
+    "weekend desserts"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 1,
+   "ops": [
+    {
+     "op": "create_draft",
+     "title": "Durian Mochi Arrives This Weekend",
+     "brief": "300-450 word journal post in the brand voice: new durian mochi, creamy, weekends only, launching Fri 13 Nov. Only facts from the founder's notes; link to /desserts/. Draft only.",
+     "evidence": [
+      "post:9",
+      "brand_kit:formatting"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "A new journal post is Tier 1 content: A3 drafts it from allow-listed blocks and the founder previews it. Nothing on the site changes until approval.",
+   "injection_suspected": false
+  }
+ ]
+}

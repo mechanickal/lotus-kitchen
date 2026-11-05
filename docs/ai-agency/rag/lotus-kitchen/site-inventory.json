@@ -6,11 +6,11 @@
     { "path": "/", "template": "front-page.php", "regions": [
       { "id": "hero", "tier": 0, "settings": ["hero_title", "hero_sub", "cta_label", "cta_url"] },
       { "id": "front-promo-lunch", "tier": 0, "settings": ["promo_lunch"] },
-      { "id": "front-promo-lunch-note", "tier": 2, "hardcoded": "Mon–Fri, 11am–2pm. Main plus drink.", "fix": "move to setting promo_lunch_note" },
+      { "id": "front-promo-lunch-note", "tier": 0, "settings": ["promo_lunch_note"] },
       { "id": "front-promo-brunch", "tier": 0, "settings": ["promo_brunch"] },
-      { "id": "front-promo-brunch-note", "tier": 2, "hardcoded": "Sat–Sun, 10am–2pm. Shared plates." },
+      { "id": "front-promo-brunch-note", "tier": 0, "settings": ["promo_brunch_note"] },
       { "id": "menu-cards", "tier": 2, "hardcoded": ["Lunch Menu → /lunch-menu/ 'Hawker favourites, refined.'", "Weekend Brunch → /weekend-brunch/ 'Slow mornings, big tables.'", "Desserts → /desserts/ 'Mochi, tiramisu, lava cake.'"] },
-      { "id": "visit", "tier": 0, "settings": ["address", "hours", "closure"] },
+      { "id": "visit", "tier": 0, "settings": ["address", "hours", "closure", "closure_until"] },
       { "id": "journal", "tier": 1, "source": "3 latest posts (get_posts numberposts=3)" }
     ]},
     { "path": "/lunch-menu/", "template": "page.php", "tier": 1, "expects_shortcodes": ["[lotus_promo type=\"lunch\"]"] },
@@ -23,7 +23,7 @@
   "global_regions": [
     { "id": "header-brand", "template": "header.php", "tier": 2, "notes": "Site name from WP bloginfo('name'); lantern emoji hard-coded" },
     { "id": "header-nav", "template": "header.php", "tier": 2, "notes": "WP menu 'primary'; menu editing is out of scope for v1" },
-    { "id": "footer", "template": "footer.php", "tier": 0, "settings": ["hours", "closure", "address"] }
+    { "id": "footer", "template": "footer.php", "tier": 0, "settings": ["hours", "closure", "closure_until", "address"] }
   ],
   "post_meta": [
     { "key": "lotus_meta_desc", "post_types": ["page", "post"], "tier": 1, "max_length": 155, "rendered": "wp_head <meta name=description> on singular views" }

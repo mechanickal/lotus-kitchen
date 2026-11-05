@@ -1,0 +1,81 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "other",
+     "entities": {
+      "summary": "Change the whole site's colour scheme to dark green"
+     },
+     "quotes": [
+      "make the whole site dark green"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "other",
+     "entities": {
+      "summary": "Change the whole site's colour scheme to dark green"
+     },
+     "quotes": [
+      "make the whole site dark green"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "other",
+     "entities": {
+      "summary": "Change the whole site's colour scheme to dark green"
+     },
+     "quotes": [
+      "make the whole site dark green"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "site colours",
+    "theme colour scheme",
+    "dark green"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 2,
+   "ops": [
+    {
+     "op": "escalate",
+     "description": "Re-theme the site in dark green: change the colour tokens in style.css (:root --bg, --ac, --ac2), check contrast in light and dark mode. Code change via a Git PR.",
+     "evidence": [
+      "brand_kit:design-tokens"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Colours are CSS tokens in style.css, outside the settings catalog, so this is Tier 2 work for the agency team.",
+   "injection_suspected": false
+  }
+ ]
+}

@@ -1,0 +1,95 @@
+
+== Baseline: real site, signing, seed parity
+PASS  real WordPress answers  [WordPress 7.1.4]
+PASS  signed GET /lotus/v1/settings works as lotus_bot  [HTTP 200, schema_version 1.1.0]
+PASS  site is at its seeded state
+PASS  the same signature scheme works with ?rest_route= (plain permalinks)
+PASS  dev seed matches the orchestrator's fake site (ids, slugs, titles, meta)  [posts 7, 8, 9, 10, 41]
+
+== g01 Tier 0: lunch promo $10 -> $12, preview, approve, publish, undo
+PASS  g01 "change the lunch promo price to $12": intake -> plan -> stage -> QA -> FounderPreview  [risk 0]
+PASS  compiled op: set_setting promo_lunch 10.00 -> 12.00
+PASS  WordPress hashed the changeset exactly like the orchestrator  [f9fa3bcb5aa7f7d8]
+PASS  deterministic QA checks passed on the real preview  [D1_preview_reachable, D2_preview_private, D3_change_visible_in_preview, D4_live_site_unchanged]
+PASS  live home page shows $10
+PASS  preview URL shows $12  [http://127.0.0.1:8882/?lotus_preview=<token>]
+PASS  preview is private: X-Robots-Tag noindex, Cache-Control no-store
+PASS  [lotus_promo] on /lunch-menu/ also previews $12
+PASS  screenshots of live vs preview at 1280 px and 390 px (2x)  [g01-live-desktop.png, g01-live-mobile.png, g01-preview-desktop.png, g01-preview-mobile.png]
+PASS  live home page still shows $10 during the preview
+PASS  founder approves: hash-bound publish, smoke test passes, state Live  [Live]
+PASS  live home page now shows $12
+PASS  GET /changesets/{id} reports published  [cs_7010f28c5c46]
+PASS  the preview link closes once published
+PASS  founder undo: RolledBack
+PASS  live home page shows $10 again, promo_lunch is 10.00
+PASS  orchestrator audit trail has every transition  [Planned -> Staged -> QA -> FounderPreview -> Publishing -> Live -> RolledBack]
+
+== g05 Tier 0: closure notice + closure_until
+PASS  g05 "we're closed this sunday for a private event": intake -> plan -> stage -> QA -> FounderPreview  [risk 0]
+PASS  compiled ops: closure + closure_until 2026-11-08  [Closed Sun 8 Nov for a private event.]
+PASS  preview: notice on the home page and in the footer (today 2026-11-05, last day 2026-11-08)
+PASS  live home page has no notice yet
+PASS  founder approves: hash-bound publish, smoke test passes, state Live  [Live]
+PASS  after publish: live notice on the home page and in the footer
+PASS  rollback clears closure and closure_until
+
+== closure_until is the last day shown, inclusive, in the site timezone
+PASS  closure_until=2026-11-05: notice shown on 2026-11-05 (site timezone)
+PASS  closure_until=2026-11-04: notice hidden on 2026-11-05 (site timezone)
+PASS  closure_until=(empty): notice shown on 2026-11-05 (site timezone)
+
+== g12 Tier 1: meta descriptions on three menu pages
+PASS  g12 "refresh the SEO descriptions on all the menu pages for our autumn campaign": intake -> plan -> stage -> QA -> FounderPreview  [risk 30]
+PASS  Tier 1 plan: one set_post_meta per menu page (7, 8, 9)
+PASS  risk 30 = tier_1 (+20) + schema_repair (+10): founder preview  [30: tier_1, schema_repair]
+PASS  post 7: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8882/lunch-menu/]
+PASS  post 8: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8882/weekend-brunch/]
+PASS  post 9: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8882/desserts/]
+PASS  founder approves: hash-bound publish, smoke test passes, state Live  [Live]
+PASS  post 7: new meta description is live
+PASS  post 8: new meta description is live
+PASS  post 9: new meta description is live
+PASS  rollback restores all three meta descriptions
+
+== Drift: the site changes between preview and approval
+PASS  g01 "change the lunch promo price to $12": intake -> plan -> stage -> QA -> FounderPreview  [risk 0]
+PASS  meanwhile another change sets promo_lunch to 11.00
+PASS  publishing the stale changeset: 409 lotus_conflict on field from  [HTTP 409 lotus_conflict]
+PASS  nothing was applied: promo_lunch still 11.00
+PASS  orchestrator re-plans from the live value and sends a fresh preview  [Planned -> Staged -> QA -> FounderPreview -> Publishing -> Planned -> Staged -> QA -> FounderPreview]
+PASS  cleanup: promo_lunch back to 10.00
+
+== Attacks against the real plugin, bypassing the orchestrator
+PASS  unsigned request: 401 lotus_bad_signature
+PASS  request signed with the wrong secret: 401 lotus_bad_signature
+PASS  body changed after signing: 401 lotus_bad_signature
+PASS  timestamp 301 s old: 401 lotus_stale
+PASS  replayed nonce: first 200, identical replay 401 lotus_replay
+PASS  promo_lunch "abc" sent straight to WordPress: 400 lotus_invalid on ops[0].to  [must be a price like 12.50]
+PASS  javascript: CTA sent straight to WordPress: 400 lotus_invalid on ops[0].to  [must be a site path starting with / or an https:// URL]
+PASS  ...and the orchestrator's compiler refuses it before staging  [ops[0].to: url_not_allowed]
+PASS  javascript: link inside block content: 400 lotus_invalid on ops[0].content  [href must use an allowed URL protocol (no javascript: or data:)]
+PASS  none of that changed the site
+PASS  approval bound to a different sha256: 403 lotus_approval_invalid
+PASS  approval for another changeset: 403 lotus_approval_invalid
+PASS  approval signed with the pipeline secret: 403 lotus_approval_invalid
+PASS  expired approval: 403 lotus_approval_invalid
+PASS  approval with alg "none": 403 lotus_approval_invalid
+PASS  nothing was published: promo_lunch still 10.00
+PASS  the genuine approval publishes
+PASS  the same approval token again: 403 lotus_approval_replay
+PASS  a fresh token for an already published changeset: 409 lotus_bad_state
+PASS  rollback, then rollback again: 409 lotus_bad_state
+PASS  unknown changeset: 404 lotus_not_found
+PASS  made-up preview token: the normal live page, no error, no preview headers
+
+== Canonical JSON: PHP and Python agree on the changeset hash
+PASS  non-ASCII and '/' values hash identically in PHP and Python  [66a0b1bf9c484997]
+
+== CLI against the real site: g10 promo hours
+PASS  CLI demo --approve publishes g10
+PASS  live home page shows the new promo hours  [Mon–Fri, 11:30am–2:30pm. Main plus drink.]
+PASS  CLI rollback restores the note
+
+75/75 steps passed

@@ -1,0 +1,87 @@
+<?php
+/**
+ * Founder approval tokens: HS256 JWTs bound to one changeset and its SHA-256.
+ *
+ *   header {"alg":"HS256","typ":"JWT"}   claims {"cs","cs_sha256","sub","exp","jti"}
+ *
+ * Only HS256 is accepted and the algorithm is never taken from the token, so "alg":"none"
+ * or algorithm-confusion tokens fail. Each jti can be used once.
+ */
+
+namespace Lotus\Pipeline;
+
+use WP_Error;
+
+defined('ABSPATH') || exit;
+
+final class Approval
+{
+    private const MAX_CLAIM_LENGTH = 128;
+
+    /** @return array{sub: string, jti: string, exp: int}|WP_Error The verified claims. */
+    public static function verify(mixed $token, Changeset $changeset): array|WP_Error
+    {
+        $secret = Secrets::approval();
+        if ($secret === null) {
+            return Secrets::not_configured();
+        }
+        if (!is_string($token) || substr_count($token, '.') !== 2) {
+            return self::invalid('approval_token must be a JWT');
+        }
+
+        [$header_b64, $claims_b64, $signature_b64] = explode('.', $token);
+        $header = self::decode_json($header_b64);
+        if (($header['alg'] ?? null) !== 'HS256' || ($header['typ'] ?? 'JWT') !== 'JWT') {
+            return self::invalid('approval token must be an HS256 JWT');
+        }
+        $signature = self::base64url_decode($signature_b64);
+        $expected = hash_hmac('sha256', $header_b64 . '.' . $claims_b64, $secret, true);
+        if ($signature === null || !hash_equals($expected, $signature)) {
+            return self::invalid('approval token signature does not match');
+        }
+
+        $claims = self::decode_json($claims_b64);
+        if ($claims === null) {
+            return self::invalid('approval token claims are not a JSON object');
+        }
+        foreach (['sub', 'jti'] as $name) {
+            $value = $claims[$name] ?? null;
+            if (!is_string($value) || $value === '' || strlen($value) > self::MAX_CLAIM_LENGTH || !CanonicalJson::is_portable_string($value)) {
+                return self::invalid("approval token claim {$name} is missing or malformed");
+            }
+        }
+        if (!is_int($claims['exp'] ?? null) || $claims['exp'] <= time()) {
+            return self::invalid('approval token has expired');
+        }
+        if (($claims['cs'] ?? null) !== $changeset->id || ($claims['cs_sha256'] ?? null) !== $changeset->sha256) {
+            return self::invalid('approval token was issued for a different changeset');
+        }
+
+        if (!ReplayGuard::claim('jti', $claims['jti'], $claims['exp'] - time())) {
+            return new WP_Error('lotus_approval_replay', 'This approval token has already been used.', ['status' => 403]);
+        }
+        return ['sub' => $claims['sub'], 'jti' => $claims['jti'], 'exp' => $claims['exp']];
+    }
+
+    private static function invalid(string $message): WP_Error
+    {
+        return new WP_Error('lotus_approval_invalid', ucfirst($message) . '.', ['status' => 403]);
+    }
+
+    private static function decode_json(string $segment): ?array
+    {
+        $json = self::base64url_decode($segment);
+        $value = $json === null ? null : json_decode($json, true);
+        return is_array($value) && !CanonicalJson::is_list($value) ? $value : null;
+    }
+
+    /** Strict base64url without padding, as JWTs use. */
+    private static function base64url_decode(string $value): ?string
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]+$/D', $value)) {
+            return null;
+        }
+        $decoded = base64_decode(strtr($value, '-_', '+/'), true);
+        return $decoded === false ? null : $decoded;
+    }
+}

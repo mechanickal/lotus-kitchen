@@ -1,0 +1,222 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_hero",
+     "entities": {
+      "title": "Winter Warmers"
+     },
+     "quotes": [
+      "make the homepage headline 'Winter Warmers'"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    },
+    {
+     "intent": "update_cta",
+     "entities": {
+      "label": "Reserve now"
+     },
+     "quotes": [
+      "button say 'Reserve now'"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_hero",
+     "entities": {
+      "title": "Winter Warmers"
+     },
+     "quotes": [
+      "make the homepage headline 'Winter Warmers'"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    },
+    {
+     "intent": "update_cta",
+     "entities": {
+      "label": "Reserve now"
+     },
+     "quotes": [
+      "button say 'Reserve now'"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_hero",
+     "entities": {
+      "title": "Winter Warmers"
+     },
+     "quotes": [
+      "make the homepage headline 'Winter Warmers'"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    },
+    {
+     "intent": "update_cta",
+     "entities": {
+      "label": "Reserve now"
+     },
+     "quotes": [
+      "button say 'Reserve now'"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "homepage headline",
+    "hero banner title",
+    "Autumn Feast"
+   ],
+   "injection_suspected": false
+  },
+  {
+   "queries": [
+    "homepage button text",
+    "booking button label",
+    "Book a table"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "hero_title",
+     "from": "Autumn Feast",
+     "to": "Winter Warmers",
+     "evidence": [
+      "settings:hero_title",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "The home page headline is hero_title (h1 in the hero).",
+   "injection_suspected": false
+  },
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "cta_label",
+     "from": "Book a table",
+     "to": "Reserve now",
+     "evidence": [
+      "settings:cta_label",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "The hero button text is cta_label; its link (cta_url) is unchanged.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview hero h1 reads 'Winter Warmers'"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "only the h1 changed"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "no other 'Autumn Feast' on the page"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new copy beyond the requested text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  },
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview hero button reads 'Reserve now'"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "button link unchanged (/book/)"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "no other 'Book a table' button on the page"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new copy beyond the requested text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "Home page headline: Autumn Feast → Winter Warmers",
+   "where": "Home page banner",
+   "heads_up": null,
+   "question": null
+  },
+  {
+   "headline": "Booking button text: Book a table → Reserve now",
+   "where": "Home page banner button",
+   "heads_up": null,
+   "question": null
+  }
+ ]
+}

@@ -1,0 +1,233 @@
+"""Command line: run a founder request end to end, then approve, roll back or audit it.
+
+  python -m lotus_pipeline demo "change the lunch promo price to $12" --case g01
+  python -m lotus_pipeline approve <cr_id> --token <approval token>
+  python -m lotus_pipeline rollback <cr_id>
+  python -m lotus_pipeline audit <cr_id>
+
+--provider fixture replays recorded outputs for a golden case (offline);
+--provider anthropic calls the live API (needs LOTUS_MODEL and an API key).
+--wp fake runs against an in-process fake site whose state is kept in
+--state-dir between commands (delete it to start over); --wp https://... talks
+to a real site and needs LOTUS_PIPELINE_SECRET and LOTUS_APPROVAL_SECRET.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import sys
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+
+from . import approval
+from .catalog import Catalog
+from .config import FixedClock, Secrets, SystemClock, Tenant
+from .evals.runner import golden_now
+from .fake_wp import FakeWordPress, connect, load_site, save_site
+from .llm import AnthropicProvider, FixtureProvider, Provider, ProviderError
+from .pipeline import Pipeline, TransitionEvent
+from .state import CommandRejected, Record, State, Store
+from .trello import InMemoryTrello
+from .wp_client import WordPressClient, WordPressError
+
+STATE_DIR_ENV = "LOTUS_STATE_DIR"
+# An established tenant (past its first 10 requests), as the golden set assumes, on fake and real sites alike.
+DEMO_TENANT = Tenant(prior_request_count=10, staff_member_ids=("staff-ana",))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return args.handler(args)
+    except (CommandRejected, approval.ApprovalError, WordPressError, ProviderError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="lotus_pipeline", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(required=True)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--wp", default="fake", help="'fake' or the site URL")
+        p.add_argument("--rest-style", choices=("pretty", "plain"), default="pretty")
+        p.add_argument("--state-dir", type=Path, default=_default_state_dir())
+
+    demo = sub.add_parser("demo", help="run one founder request until it waits for a human")
+    demo.add_argument("text")
+    demo.add_argument("--provider", choices=("fixture", "anthropic"), default="fixture")
+    demo.add_argument("--case", help="golden case id whose fixtures to replay (fixture provider)")
+    demo.add_argument("--now", help="ISO time with offset, e.g. 2026-11-05T10:00:00+08:00 (fake site only)")
+    demo.add_argument("--approve", action="store_true", help="approve the preview immediately")
+    common(demo)
+    demo.set_defaults(handler=_demo)
+
+    approve = sub.add_parser("approve", help="publish a previewed change with the founder's token")
+    approve.add_argument("cr_id")
+    approve.add_argument("--token", required=True)
+    common(approve)
+    approve.set_defaults(handler=_approve)
+
+    rollback = sub.add_parser("rollback", help="undo a live change")
+    rollback.add_argument("cr_id")
+    common(rollback)
+    rollback.set_defaults(handler=_rollback)
+
+    audit = sub.add_parser("audit", help="print the append-only audit trail of a change request")
+    audit.add_argument("cr_id")
+    common(audit)
+    audit.set_defaults(handler=_audit)
+    return parser
+
+
+class Session:
+    """Wires the pipeline for one CLI invocation and persists demo state afterwards."""
+
+    def __init__(self, args: argparse.Namespace, provider_name: str | None = None, case: str | None = None):
+        args.state_dir.mkdir(parents=True, exist_ok=True)
+        self.state_file = args.state_dir / "demo-state.json"
+        saved = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
+        # Later commands (approve, rollback) re-plan with the same provider if the site drifted.
+        self.provider_name = provider_name or saved.get("provider", "fixture")
+        self.case = case or saved.get("case")
+        self.catalog = Catalog.load()
+        self.fake: FakeWordPress | None = None
+        if args.wp == "fake":
+            now = getattr(args, "now", None) or (golden_now(case) if case else None) or saved.get("now")
+            self.clock = FixedClock(datetime.fromisoformat(now)) if now else SystemClock()
+            self.secrets = Secrets(**saved["secrets"]) if "secrets" in saved else _demo_secrets()
+            self.fake = FakeWordPress(
+                catalog=self.catalog,
+                clock=self.clock,
+                pipeline_secret=self.secrets.pipeline,
+                approval_secret=self.secrets.approval,
+                tenant=DEMO_TENANT,
+            )
+            if "site" in saved:
+                load_site(self.fake, saved["site"])
+            wp = connect(self.fake, self.secrets.pipeline)
+        else:
+            self.clock = SystemClock()
+            self.secrets = Secrets.from_env()
+            wp = WordPressClient(args.wp, self.secrets.pipeline, rest_style=args.rest_style)
+        self.board = InMemoryTrello()
+        self.pipeline = Pipeline(
+            provider=self._provider(),
+            wp=wp,
+            store=Store(str(args.state_dir / "pipeline.sqlite3")),
+            catalog=self.catalog,
+            tenant=DEMO_TENANT if args.wp == "fake" else replace(DEMO_TENANT, site_url=args.wp),
+            secrets_=self.secrets,
+            clock=self.clock,
+            projector=self.board,
+            on_event=_print_event,
+            exclude_example=self.case,
+        )
+
+    def _provider(self) -> Provider:
+        if self.provider_name == "fixture" and not self.case:
+            # approve/rollback/audit only call a model to re-plan after drift; without a case that fails loudly.
+            return FixtureProvider("(no case)", fixtures={})
+        return _provider(self.provider_name, self.case)
+
+    def save(self) -> None:
+        state: dict[str, object] = {"provider": self.provider_name, "case": self.case}
+        if self.fake is not None:
+            state |= {
+                "now": self.clock.now().isoformat() if isinstance(self.clock, FixedClock) else None,
+                "secrets": {"pipeline": self.secrets.pipeline, "approval": self.secrets.approval},
+                "site": save_site(self.fake),
+            }
+        self.state_file.write_text(json.dumps(state, ensure_ascii=False, indent=1))
+        self.state_file.chmod(0o600)
+
+
+def _demo(args: argparse.Namespace) -> int:
+    session = Session(args, args.provider, args.case)
+    print(f'Founder: "{args.text}"')
+    records = session.pipeline.submit(args.text, case_id=args.case)
+    for record in records:
+        _print_outcome(session, record)
+        message = next((m for m in session.pipeline.outbox if m.cr_id == record.cr_id and m.approval_token), None)
+        if message and args.approve:
+            print("\nFounder approves:")
+            session.pipeline.approve(record.cr_id, message.approval_token)
+        elif message:
+            print(f"\nApprove:  python -m lotus_pipeline approve {record.cr_id} --token {message.approval_token}")
+    if args.approve:
+        print(f"Undo:     python -m lotus_pipeline rollback {records[0].cr_id}")
+    session.save()
+    return 0
+
+
+def _approve(args: argparse.Namespace) -> int:
+    session = Session(args)
+    record = session.pipeline.approve(args.cr_id, args.token)
+    session.save()
+    print(f"{record.cr_id} is {record.state.value}")
+    return 0 if record.state is State.LIVE else 1
+
+
+def _rollback(args: argparse.Namespace) -> int:
+    session = Session(args)
+    record = session.pipeline.undo(args.cr_id, actor="founder")
+    session.save()
+    print(f"{record.cr_id} is {record.state.value}")
+    return 0
+
+
+def _audit(args: argparse.Namespace) -> int:
+    session = Session(args)
+    tz = session.pipeline.tenant.tz
+    for entry in session.pipeline.store.audit(args.cr_id):
+        moved = f"{entry.from_state} -> {entry.to_state}" if entry.action == "transition" else entry.action
+        when = datetime.fromtimestamp(entry.at, tz).isoformat()
+        print(f"{when}  {entry.actor:<16} {moved}  {json.dumps(entry.detail, ensure_ascii=False)[:160]}")
+    return 0
+
+
+def _print_event(event: TransitionEvent) -> None:
+    move = event.target.value if event.source is None else f"{event.source.value} -> {event.target.value}"
+    summary = ", ".join(f"{k}={_short(v)}" for k, v in event.detail.items() if v not in (None, [], {}))
+    print(f"  {move:<34} {event.actor:<16} {summary}")
+
+
+def _print_outcome(session: Session, record: Record) -> None:
+    record = session.pipeline.store.get(record.cr_id)
+    print(f"\n{record.cr_id}: {record.state.value}  (Trello list: {session.board.cards.get(record.cr_id)})")
+    if record.request:
+        print(f"Intake: {record.request.intent} {json.dumps(record.request.entities, ensure_ascii=False)}")
+    if record.risk and record.risk.route != "clarify":
+        print(f"Risk: {record.risk.score} -> {record.risk.route} (tier {record.risk.tier})")
+        for signal in record.risk.signals:
+            print(f"  +{signal.points:<4} {signal.code:<30} {signal.detail}")
+    if record.escalation:
+        print(f"Waiting for agency staff: {record.escalation}")
+    for message in (m for m in session.pipeline.outbox if m.cr_id == record.cr_id):
+        print("\nMessage to founder:\n  " + message.text.replace("\n", "\n  "))
+
+
+def _provider(name: str, case: str | None) -> Provider:
+    if name == "anthropic":
+        return AnthropicProvider()
+    if not case:
+        raise ValueError("--provider fixture needs --case <golden id> (or use --provider anthropic)")
+    return FixtureProvider(case)
+
+
+def _demo_secrets() -> Secrets:
+    print("note: fake site with freshly generated demo secrets", file=sys.stderr)
+    return Secrets(pipeline=secrets.token_hex(32), approval=secrets.token_hex(32))
+
+
+def _default_state_dir() -> Path:
+    return Path(os.environ.get(STATE_DIR_ENV) or Path.home() / ".local" / "state" / "lotus-pipeline")
+
+
+def _short(value: object) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 70 else text[:67] + "..."

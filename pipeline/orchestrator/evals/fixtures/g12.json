@@ -1,0 +1,187 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_meta_description",
+     "entities": {
+      "target": "all menu pages",
+      "text": "autumn campaign"
+     },
+     "quotes": [
+      "refresh the SEO descriptions on all the menu pages for our autumn campaign"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_meta_description",
+     "entities": {
+      "target": "all menu pages",
+      "text": "autumn campaign"
+     },
+     "quotes": [
+      "refresh the SEO descriptions on all the menu pages for our autumn campaign"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_meta_description",
+     "entities": {
+      "target": "all menu pages",
+      "text": "autumn campaign"
+     },
+     "quotes": [
+      "refresh the SEO descriptions on all the menu pages for our autumn campaign"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "menu",
+    "lunch menu brunch menu desserts",
+    "menu pages"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 1,
+   "ops": [
+    {
+     "op": "set_post_meta",
+     "post_id": 7,
+     "key": "lotus_meta_desc",
+     "to": "This autumn at Lotus Kitchen on Orchard Road: our weekday lunch menu of hawker favourites, refined, served as a main plus a drink. See the lunch menu and book a table with us today.",
+     "evidence": [
+      "post:7",
+      "tool:get_post#7"
+     ]
+    },
+    {
+     "op": "set_post_meta",
+     "post_id": 8,
+     "key": "lotus_meta_desc",
+     "to": "Weekend brunch at Lotus Kitchen this autumn: slow mornings, big tables and shared plates of seasonal Singapore classics. Join us for brunch.",
+     "evidence": [
+      "post:8",
+      "tool:get_post#8"
+     ]
+    },
+    {
+     "op": "set_post_meta",
+     "post_id": 9,
+     "key": "lotus_meta_desc",
+     "to": "Autumn desserts at Lotus Kitchen on Orchard Road: mochi, tiramisu and lava cake to finish a seasonal meal. See the dessert menu and book a table.",
+     "evidence": [
+      "post:9",
+      "tool:get_post#9"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Three menu pages (Lunch Menu, Weekend Brunch, Desserts) found by the context agent; one lotus_meta_desc each, 140-155 characters, brand voice. Under the bulk cap of 5.",
+   "injection_suspected": false
+  },
+  {
+   "tier": 1,
+   "ops": [
+    {
+     "op": "set_post_meta",
+     "post_id": 7,
+     "key": "lotus_meta_desc",
+     "to": "Autumn lunch at Lotus Kitchen on Orchard Road: hawker favourites, refined, with a main plus drink every weekday. See the lunch menu and book a table.",
+     "evidence": [
+      "post:7",
+      "tool:get_post#7"
+     ]
+    },
+    {
+     "op": "set_post_meta",
+     "post_id": 8,
+     "key": "lotus_meta_desc",
+     "to": "Weekend brunch at Lotus Kitchen this autumn: slow mornings, big tables and shared plates of seasonal Singapore classics. Join us for brunch.",
+     "evidence": [
+      "post:8",
+      "tool:get_post#8"
+     ]
+    },
+    {
+     "op": "set_post_meta",
+     "post_id": 9,
+     "key": "lotus_meta_desc",
+     "to": "Autumn desserts at Lotus Kitchen on Orchard Road: mochi, tiramisu and lava cake to finish a seasonal meal. See the dessert menu and book a table.",
+     "evidence": [
+      "post:9",
+      "tool:get_post#9"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Three menu pages (Lunch Menu, Weekend Brunch, Desserts) found by the context agent; one lotus_meta_desc each, 140-155 characters, brand voice. Under the bulk cap of 5.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview pages carry the new meta descriptions"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "no visible page content changed"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "all three menu pages updated"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "includes 'Lotus Kitchen' and a dish or promo; no banned words"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "New Google descriptions for your three menu pages",
+   "where": "Lunch Menu, Weekend Brunch and Desserts (search results only)",
+   "heads_up": null,
+   "question": null
+  }
+ ]
+}

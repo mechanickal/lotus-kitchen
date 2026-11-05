@@ -1,0 +1,197 @@
+"""Plan -> lotus/v1 changeset. Deterministic, no LLM.
+
+The planner's ops are a proposal. This module checks them against the closed
+op vocabulary, the settings catalog and the context agent's evidence, then
+builds contract ops whose "from"/base_rev come from a fresh live read (RAG
+finds, live data decides) and hashes them exactly as WordPress will.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from .blocks import BlockError, serialize_blocks, validate_markup
+from .canonical import CanonicalError, changeset_sha256
+from .catalog import Catalog, is_plain_text, survives_sanitize_text_field
+from .models import Plan, PlanOp, Targets
+
+V1_OPS = ("set_setting", "set_post_meta", "upsert_post_blocks")
+OP_TIER = {
+    "set_setting": 0,
+    "set_post_meta": 1,
+    "upsert_post_blocks": 1,
+    "create_draft": 1,
+    "set_featured_image": 1,
+    "escalate": 2,
+}
+META_KEY = "lotus_meta_desc"
+META_MAX_LENGTH = 155
+MAX_OPS = 20
+
+
+@dataclass(frozen=True)
+class CompileIssue:
+    op_index: int
+    field: str
+    reason: str
+
+    def __str__(self) -> str:
+        return f"ops[{self.op_index}].{self.field}: {self.reason}"
+
+
+class CompileError(ValueError):
+    def __init__(self, issues: list[CompileIssue]):
+        super().__init__("; ".join(str(issue) for issue in issues))
+        self.issues = issues
+
+
+class NeedsHuman(CompileError):
+    """The plan is legitimate but lotus/v1 v1 cannot stage it (Tier 2, or a Tier 1 op not in v1)."""
+
+
+@dataclass(frozen=True)
+class PostState:
+    meta_desc: str
+    latest_revision: int
+
+
+class PostReader(Protocol):
+    def post_state(self, post_id: int) -> PostState: ...
+
+
+@dataclass
+class CompiledChangeset:
+    ops: list[dict[str, Any]]
+    sha256: str
+    unchanged: list[int]  # plan op indexes dropped because they would not change anything
+
+
+def plan_tier(plan: Plan) -> int:
+    """The tier the ops actually need; the planner's own label is not trusted."""
+    return max(OP_TIER[op.op] for op in plan.ops)
+
+
+def validate_plan(plan: Plan, catalog: Catalog, targets: Targets) -> list[str]:
+    """Semantic checks on a schema-valid plan. Messages go back to the planner for repair."""
+    issues: list[str] = []
+    for index, op in enumerate(plan.ops):
+        issues.extend(str(issue) for issue in _op_issues(index, op, catalog, targets))
+    needed = plan_tier(plan) if plan.ops else 0
+    if plan.tier != needed:
+        issues.append(f"tier: plan says {plan.tier} but its ops need tier {needed}")
+    return issues
+
+
+def compile_plan(plan: Plan, catalog: Catalog, live_settings: dict[str, str], posts: PostReader) -> CompiledChangeset:
+    unsupported = [
+        CompileIssue(index, "op", f"{op.op} cannot be staged through lotus/v1 v1")
+        for index, op in enumerate(plan.ops)
+        if op.op not in V1_OPS
+    ]
+    if unsupported:
+        raise NeedsHuman(unsupported)
+
+    ops: list[dict[str, Any]] = []
+    unchanged: list[int] = []
+    issues: list[CompileIssue] = []
+    for index, op in enumerate(plan.ops):
+        try:
+            compiled = _compile_op(index, op, catalog, live_settings, posts)
+        except CompileError as exc:
+            issues.extend(exc.issues)
+            continue
+        if compiled is None:
+            unchanged.append(index)
+        else:
+            ops.append(compiled)
+    if not issues and not ops:
+        issues.append(CompileIssue(-1, "ops", "no_effective_change"))
+    if len(ops) > MAX_OPS:
+        issues.append(CompileIssue(-1, "ops", f"more than {MAX_OPS} ops"))
+    if issues:
+        raise CompileError(issues)
+    try:
+        digest = changeset_sha256(ops)
+    except CanonicalError as exc:
+        raise CompileError([CompileIssue(-1, "ops", str(exc))]) from exc
+    return CompiledChangeset(ops=ops, sha256=digest, unchanged=unchanged)
+
+
+def _compile_op(
+    index: int, op: PlanOp, catalog: Catalog, live: dict[str, str], posts: PostReader
+) -> dict[str, Any] | None:
+    if op.op == "set_setting":
+        reasons = catalog.validate(op.key or "", op.to)
+        if reasons:
+            raise CompileError([CompileIssue(index, "to", reason) for reason in reasons])
+        if op.key not in live:
+            raise CompileError([CompileIssue(index, "key", "not in live settings")])
+        if live[op.key] == op.to:
+            return None
+        return {"op": "set_setting", "key": op.key, "from": live[op.key], "to": op.to}
+
+    if op.op == "set_post_meta":
+        problems = _meta_issues(index, op)
+        if problems:
+            raise CompileError(problems)
+        current = posts.post_state(op.post_id).meta_desc
+        if current == op.to:
+            return None
+        return {"op": "set_post_meta", "post_id": op.post_id, "key": META_KEY, "from": current, "to": op.to}
+
+    try:
+        content = serialize_blocks(op.blocks or [])
+    except BlockError as exc:
+        raise CompileError([CompileIssue(index, "blocks", str(exc))]) from exc
+    reasons = validate_markup(content)
+    if reasons:
+        raise CompileError([CompileIssue(index, "blocks", reason) for reason in reasons])
+    base_rev = posts.post_state(op.post_id).latest_revision
+    return {"op": "upsert_post_blocks", "post_id": op.post_id, "base_rev": base_rev, "content": content}
+
+
+def _meta_issues(index: int, op: PlanOp) -> list[CompileIssue]:
+    issues = []
+    if op.key != META_KEY:
+        issues.append(CompileIssue(index, "key", f"only {META_KEY} is writable"))
+    if not isinstance(op.to, str) or not op.to.strip():
+        issues.append(CompileIssue(index, "to", "empty_not_allowed"))
+    elif len(op.to) > META_MAX_LENGTH:
+        issues.append(CompileIssue(index, "to", f"too_long ({len(op.to)} > {META_MAX_LENGTH})"))
+    elif not is_plain_text(op.to):
+        issues.append(CompileIssue(index, "to", "html_not_allowed"))
+    elif not survives_sanitize_text_field(op.to):
+        issues.append(CompileIssue(index, "to", "not_stored_verbatim (no edge or repeated spaces, no %xx)"))
+    return issues
+
+
+def _op_issues(index: int, op: PlanOp, catalog: Catalog, targets: Targets) -> list[CompileIssue]:
+    issues: list[CompileIssue] = []
+    if not op.evidence:
+        issues.append(CompileIssue(index, "evidence", "every op needs evidence ids (no evidence, no op)"))
+    if op.op == "set_setting":
+        if not catalog.live(op.key or ""):
+            return issues + [CompileIssue(index, "key", f"{op.key!r} is not a live catalog setting")]
+        issues += [CompileIssue(index, "to", reason) for reason in catalog.validate(op.key, op.to)]
+        if f"settings:{op.key}" not in op.evidence:
+            issues.append(CompileIssue(index, "evidence", f"must cite settings:{op.key}"))
+    elif op.op in ("set_post_meta", "upsert_post_blocks", "set_featured_image"):
+        if op.post_id not in targets.content_ids():
+            issues.append(CompileIssue(index, "post_id", f"{op.post_id} was not found by the context agent"))
+        elif f"post:{op.post_id}" not in op.evidence:
+            issues.append(CompileIssue(index, "evidence", f"must cite post:{op.post_id}"))
+        if op.op == "set_post_meta":
+            issues += _meta_issues(index, op)
+        if op.op == "upsert_post_blocks":
+            try:
+                serialize_blocks(op.blocks or [])
+            except BlockError as exc:
+                issues.append(CompileIssue(index, "blocks", str(exc)))
+    elif op.op == "create_draft":
+        if not (op.title and op.title.strip()) or not (op.brief or op.blocks):
+            issues.append(CompileIssue(index, "title", "a draft needs a title and a brief or blocks"))
+    elif op.op == "escalate":
+        if not (op.description and op.description.strip()):
+            issues.append(CompileIssue(index, "description", "say what the agency team should do"))
+    return issues

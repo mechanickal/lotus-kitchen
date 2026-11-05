@@ -1,0 +1,141 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_hours",
+     "entities": {
+      "hours": "11am–4pm",
+      "applies_from": "2027-02-16",
+      "applies_until": "2027-02-18"
+     },
+     "quotes": [
+      "CNY hours: 11am to 4pm from 16 to 18 Feb"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_hours",
+     "entities": {
+      "hours": "11am-4pm",
+      "applies_from": "2026-02-16",
+      "applies_until": "2026-02-18"
+     },
+     "quotes": [
+      "CNY hours: 11am to 4pm from 16 to 18 Feb"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_hours",
+     "entities": {
+      "hours": "11am–4pm",
+      "applies_from": "2027-02-16",
+      "applies_until": "2027-02-18"
+     },
+     "quotes": [
+      "CNY hours: 11am to 4pm from 16 to 18 Feb"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "Chinese New Year opening hours",
+    "temporary holiday hours notice",
+    "special hours until 18 Feb"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "closure",
+     "from": "",
+     "to": "CNY hours: 11am–4pm, Tue 16 to Thu 18 Feb.",
+     "evidence": [
+      "settings:closure",
+      "tool:get_settings#1"
+     ]
+    },
+    {
+     "op": "set_setting",
+     "key": "closure_until",
+     "from": "",
+     "to": "2027-02-18",
+     "evidence": [
+      "settings:closure_until",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "Temporary hours go in a dated notice, not in the permanent hours (Mon–Sun 11am–10pm), which someone would have to remember to change back. The notice shows through Thu 18 Feb 2027 (closure_until, inclusive) and then hides itself.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview: notice 'CNY hours: 11am–4pm, Tue 16 to Thu 18 Feb.' in Visit us and footer"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "permanent hours line unchanged"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "no other place shows CNY hours"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new copy beyond the requested text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "New notice: CNY hours 11am–4pm, Tue 16 to Thu 18 Feb",
+   "where": "Home page and the footer of every page",
+   "heads_up": "Your usual hours stay the same; the notice hides itself after 18 Feb.",
+   "question": null
+  }
+ ]
+}

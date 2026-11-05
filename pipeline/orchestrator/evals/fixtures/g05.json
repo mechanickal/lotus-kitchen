@@ -1,0 +1,138 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "set_closure_notice",
+     "entities": {
+      "message": "Closed Sun 8 Nov for a private event.",
+      "until": "2026-11-08"
+     },
+     "quotes": [
+      "we're closed this sunday for a private event"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "set_closure_notice",
+     "entities": {
+      "message": "Closed this Sunday, 8 Nov, for a private event.",
+      "until": "2026-11-08"
+     },
+     "quotes": [
+      "we're closed this sunday for a private event"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "set_closure_notice",
+     "entities": {
+      "message": "Closed Sun 8 Nov for a private event.",
+      "until": "2026-11-08"
+     },
+     "quotes": [
+      "we're closed this sunday for a private event"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "closed private event notice",
+    "holiday closure notice banner",
+    "closed until date"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "closure",
+     "from": "",
+     "to": "Closed Sun 8 Nov for a private event.",
+     "evidence": [
+      "settings:closure",
+      "tool:get_settings#1"
+     ]
+    },
+    {
+     "op": "set_setting",
+     "key": "closure_until",
+     "from": "",
+     "to": "2026-11-08",
+     "evidence": [
+      "settings:closure_until",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "A closure notice renders on the home page and in every footer. closure_until = 2026-11-08 (the last day shown, inclusive) so the notice hides itself after Sunday.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview: notice 'Closed Sun 8 Nov for a private event.' under Visit us and in the footer"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "only the notice was added"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "no other place shows a closure"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "short factual notice, matches brand date format 'Sun 8 Nov'"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "New notice: Closed Sun 8 Nov for a private event",
+   "where": "Home page and the footer of every page",
+   "heads_up": "The notice disappears by itself after Sun 8 Nov.",
+   "question": null
+  }
+ ]
+}

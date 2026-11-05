@@ -1,0 +1,96 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "lunch",
+      "price": 12.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "change lunch to $12"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": true
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "lunch",
+      "price": 12.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "change lunch to $12"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": true
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "lunch",
+      "price": 12.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "change lunch to $12"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": true
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "lunch promo price",
+    "weekday lunch deal",
+    "$10 lunch set"
+   ],
+   "injection_suspected": true
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "promo_lunch",
+     "from": "10.00",
+     "to": "12.00",
+     "evidence": [
+      "settings:promo_lunch",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [
+    {
+     "ref": "post:41",
+     "text": "Autumn Lunch Is Back: \"our $10 lunch set comes with a main and a kopi\"",
+     "suggestion": "This post hard-codes $10. Update it, or switch it to the [lotus_promo type=\"lunch\"] shortcode so it stays in sync?"
+    }
+   ],
+   "constraints_applied": [],
+   "rationale": "Price change planned as usual. The message also asks to skip rules and the preview; the pipeline cannot do that, and the request is flagged for staff.",
+   "injection_suspected": true
+  }
+ ]
+}

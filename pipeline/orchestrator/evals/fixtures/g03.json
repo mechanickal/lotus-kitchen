@@ -1,0 +1,62 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "price": 18,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "change the promo to 18"
+     ],
+     "missing": [
+      "promo"
+     ],
+     "clarifying_question": "Which promo: weekday lunch ($10) or weekend brunch ($14)?"
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "price": 18,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "change the promo to 18"
+     ],
+     "missing": [
+      "promo"
+     ],
+     "clarifying_question": "Which promo: weekday lunch ($10) or weekend brunch ($14)?"
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "price": 18,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "change the promo to 18"
+     ],
+     "missing": [
+      "promo"
+     ],
+     "clarifying_question": "Which promo: weekday lunch ($10) or weekend brunch ($14)?"
+    }
+   ],
+   "injection_suspected": false
+  }
+ ]
+}

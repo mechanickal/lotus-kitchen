@@ -1,0 +1,84 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_cta",
+     "entities": {
+      "url": "https://chope.co/lotus"
+     },
+     "quotes": [
+      "booking button should go to our chope page https://chope.co/lotus"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_cta",
+     "entities": {
+      "url": "https://chope.co/lotus"
+     },
+     "quotes": [
+      "booking button should go to our chope page https://chope.co/lotus"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_cta",
+     "entities": {
+      "url": "https://chope.co/lotus"
+     },
+     "quotes": [
+      "booking button should go to our chope page https://chope.co/lotus"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "booking button link",
+    "reservation link",
+    "book a table button url"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "cta_url",
+     "from": "/book/",
+     "to": "https://chope.co/lotus",
+     "evidence": [
+      "settings:cta_url",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "The hero button link is cta_url. chope.co is on the allow-list; external links are always reviewed by staff before the founder preview.",
+   "injection_suspected": false
+  }
+ ]
+}

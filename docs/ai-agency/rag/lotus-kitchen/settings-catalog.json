@@ -1,8 +1,8 @@
 {
   "tenant": "lotus-kitchen",
-  "schema_version": "1.0.0",
-  "source": "functions.php lotus_defaults() + option lotus_settings_live",
-  "notes": "Authoritative list of Tier 0 settings. Used inline in prompts (A0/A1/A2), by the ChangeSet compiler, and re-validated server-side by the lotus/v1 endpoint. Keys marked status=proposed do not exist in the theme yet.",
+  "schema_version": "1.1.0",
+  "source": "functions.php lotus_defaults() + option lotus_settings_live (theme 1.1.0)",
+  "notes": "Authoritative list of Tier 0 settings. Used inline in prompts (A0/A1/A2), by the ChangeSet compiler, and re-validated server-side by the lotus/v1 endpoint. Keys marked status=proposed are not rendered by the theme yet and must not be planned.",
   "settings": [
     {
       "key": "promo_lunch", "status": "live",
@@ -10,7 +10,7 @@
       "type": "decimal", "format": "^\\d{1,3}\\.\\d{2}$", "min": 1, "max": 200, "currency": "SGD",
       "default": "10.00",
       "renders_on": ["front-page.php: Weekday Lunch Promo card", "[lotus_promo type=\"lunch\"] shortcode on any page"],
-      "display": "lotus_money(): whole dollars shown without cents ($12), otherwise 2 dp ($12.50)",
+      "display": "lotus_price(): whole dollars shown without cents ($12), otherwise 2 dp ($12.50); an invalid stored value shows the default, never $0",
       "synonyms": ["lunch deal", "lunch set", "lunch special", "weekday lunch", "set lunch price"],
       "risk": { "max_change_pct_without_review": 50 }
     },
@@ -20,7 +20,7 @@
       "type": "decimal", "format": "^\\d{1,3}\\.\\d{2}$", "min": 1, "max": 200, "currency": "SGD",
       "default": "14.00",
       "renders_on": ["front-page.php: Weekend Brunch Promo card", "[lotus_promo type=\"brunch\"] shortcode on any page"],
-      "display": "lotus_money()",
+      "display": "lotus_price()",
       "synonyms": ["brunch deal", "weekend brunch", "brunch set", "sunday brunch price"],
       "risk": { "max_change_pct_without_review": 50 }
     },
@@ -39,14 +39,16 @@
       "default": "",
       "renders_on": ["front-page.php: notice under Visit us", "footer.php: notice (every page)"],
       "synonyms": ["closed", "holiday closure", "private event", "public holiday notice", "renovation"],
-      "notes": "No expiry today: a notice stays up until cleared. See proposed closure_until."
+      "notes": "Hidden after closure_until (if set). Write closure_until with every new notice (\"\" = no expiry) so a date left over from an earlier notice cannot hide it."
     },
     {
-      "key": "closure_until", "status": "proposed",
+      "key": "closure_until", "status": "live",
       "label": "Hide closure notice after this date",
       "type": "date", "format": "YYYY-MM-DD", "allow_empty": true,
-      "renders_on": [],
-      "synonyms": ["until", "reopening on"]
+      "default": "",
+      "renders_on": ["front-page.php: shows the Visit us notice through this date", "footer.php: shows the notice through this date (every page)"],
+      "synonyms": ["until", "reopening on", "closed until", "back on"],
+      "notes": "Last day the closure notice is shown, inclusive, in the site timezone. Empty = no expiry; an invalid date is treated as no expiry. 'Reopening on D' means closure_until = D minus one day."
     },
     {
       "key": "address", "status": "live",
@@ -92,20 +94,22 @@
       "risk": { "always_review_if_external": true }
     },
     {
-      "key": "promo_lunch_note", "status": "proposed",
+      "key": "promo_lunch_note", "status": "live",
       "label": "Lunch promo description line",
       "type": "string", "max_length": 60,
       "default": "Mon–Fri, 11am–2pm. Main plus drink.",
-      "renders_on": ["front-page.php: Weekday Lunch Promo card (currently hard-coded)"],
-      "synonyms": ["lunch promo hours", "what's included in lunch"]
+      "renders_on": ["front-page.php: Weekday Lunch Promo card, line under the price"],
+      "synonyms": ["lunch promo hours", "lunch promo times", "what's included in lunch"],
+      "notes": "One line holding both the promo window and what is included. When only the hours change, keep the rest of the line."
     },
     {
-      "key": "promo_brunch_note", "status": "proposed",
+      "key": "promo_brunch_note", "status": "live",
       "label": "Brunch promo description line",
       "type": "string", "max_length": 60,
       "default": "Sat–Sun, 10am–2pm. Shared plates.",
-      "renders_on": ["front-page.php: Weekend Brunch Promo card (currently hard-coded)"],
-      "synonyms": ["brunch hours", "what's included in brunch"]
+      "renders_on": ["front-page.php: Weekend Brunch Promo card, line under the price"],
+      "synonyms": ["brunch hours", "brunch promo times", "what's included in brunch"],
+      "notes": "One line holding both the promo window and what is included. When only the hours change, keep the rest of the line."
     }
   ]
 }

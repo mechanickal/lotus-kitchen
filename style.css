@@ -1,7 +1,7 @@
 /*
 Theme Name: Lotus Kitchen
-Description: Warm editorial restaurant theme. Promo prices, hours, address, hero and call-to-action are driven by validated settings that only the signed Lotus pipeline can change.
-Version: 1.0.0
+Description: Warm editorial restaurant theme. Promo prices and notes, hours, closure notice, address, hero and call-to-action come from one settings option with built-in defaults. The signed Lotus Pipeline mu-plugin (pipeline/wordpress/) validates and applies changes to it; the theme also works without the mu-plugin.
+Version: 1.1.0
 Requires at least: 6.2
 Requires PHP: 8.0
 License: GPL-2.0-or-later
