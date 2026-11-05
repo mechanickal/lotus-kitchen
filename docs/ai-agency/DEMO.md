@@ -16,7 +16,7 @@ In the **Ubuntu** terminal:
 
 ```bash
 sudo apt update
-sudo apt install -y php-cli php-sqlite3 php-mbstring php-xml php-curl git curl python3 wslu
+sudo apt install -y php-cli php-sqlite3 php-mbstring php-xml php-curl git curl python3
 git clone https://github.com/nnickahh/lotus-kitchen.git
 cd lotus-kitchen
 pipeline/wordpress/dev-env.sh up      # first run downloads WordPress 7.1.4 + SQLite drop-in from GitHub, then caches them
@@ -24,7 +24,9 @@ pipeline/wordpress/dev-env.sh up      # first run downloads WordPress 7.1.4 + SQ
 
 Clone inside the Ubuntu home folder (`~`), not under `/mnt/c/...`, because symlinks and file speed are much
 better there. Open <http://127.0.0.1:8881> in your normal Windows browser: WSL forwards localhost
-automatically. `wslu` lets `pipeline/demo.sh` open those tabs in Windows for you.
+automatically. `pipeline/demo.sh` opens those tabs in Windows for you (through `cmd.exe`, or `wslview` if you install `wslu`; it isn't in every Ubuntu release).
+
+GitHub doesn't accept your account password for `git clone`. Use a personal access token (Settings → Developer settings → Personal access tokens → classic, `repo` scope) as the password.
 
 macOS works too: `brew install php python@3.12`, then the same `git clone` and `dev-env.sh up`.
 
