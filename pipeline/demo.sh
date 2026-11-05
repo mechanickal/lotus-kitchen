@@ -27,7 +27,9 @@ pause() {
 open_url() {
   note "$1"
   [[ -n "${LOTUS_DEMO_AUTO:-}" ]] && return 0
-  if command -v open >/dev/null 2>&1; then open "$1"
+  if command -v wslview >/dev/null 2>&1; then wslview "$1" >/dev/null 2>&1 || true          # WSL (wslu)
+  elif command -v cmd.exe >/dev/null 2>&1; then cmd.exe /c start "" "${1//&/^&}" >/dev/null 2>&1 || true  # WSL fallback
+  elif command -v open >/dev/null 2>&1; then open "$1"                                       # macOS
   elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
   fi
 }

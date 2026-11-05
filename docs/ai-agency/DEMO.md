@@ -3,22 +3,37 @@
 How to run the Lotus Kitchen site and the pipeline on a laptop and show them in about five minutes.
 Every command below was rehearsed against the local WordPress before this file was written.
 
-## 1. One-time setup (macOS)
+## 1. One-time setup (Windows, via WSL)
+
+The scripts are bash, so on Windows they run inside WSL (Ubuntu). That is the same Linux setup they were
+tested on. In **PowerShell as Administrator**:
+
+```powershell
+wsl --install -d Ubuntu      # reboot if asked, then open "Ubuntu" from the Start menu and create a user
+```
+
+In the **Ubuntu** terminal:
 
 ```bash
-brew install php python@3.12          # git and curl ship with the Xcode command line tools
+sudo apt update
+sudo apt install -y php-cli php-sqlite3 php-mbstring php-xml php-curl git curl python3 wslu
 git clone https://github.com/nnickahh/lotus-kitchen.git
 cd lotus-kitchen
-git checkout ccr-9059499a-kcebpw
 pipeline/wordpress/dev-env.sh up      # first run downloads WordPress 7.1.4 + SQLite drop-in from GitHub, then caches them
 ```
 
-Open <http://127.0.0.1:8881>. It's the Lotus Kitchen theme on a real WordPress install with no MySQL, plus the
-`lotus/v1` mu-plugin. Admin is at `/wp-admin`, user `admin`. The password is the
-`LOTUS_WP_ADMIN_PASSWORD` line in `$TMPDIR/lotus-wp/lotus.env`.
+Clone inside the Ubuntu home folder (`~`), not under `/mnt/c/...`, because symlinks and file speed are much
+better there. Open <http://127.0.0.1:8881> in your normal Windows browser: WSL forwards localhost
+automatically. `wslu` lets `pipeline/demo.sh` open those tabs in Windows for you.
 
-Requirements: PHP 8.0+ with `pdo_sqlite` (Homebrew PHP has it), git, curl, Python 3.11+. The orchestrator
-uses only the standard library, so no `pip install` is needed for the demo.
+macOS works too: `brew install php python@3.12`, then the same `git clone` and `dev-env.sh up`.
+
+It's the Lotus Kitchen theme on a real WordPress install with no MySQL, plus the `lotus/v1` mu-plugin.
+Admin is at `/wp-admin`, user `admin`. The password is the `LOTUS_WP_ADMIN_PASSWORD` line in
+`/tmp/lotus-wp/lotus.env` (or `$TMPDIR/lotus-wp/lotus.env` if `TMPDIR` is set).
+
+Requirements: PHP 8.0+ with `pdo_sqlite`, git, curl, Python 3.11+ (Ubuntu 24.04 ships PHP 8.3 and
+Python 3.12). The orchestrator uses only the standard library, so no `pip install` is needed for the demo.
 
 Stop the site with `pipeline/wordpress/dev-env.sh down`. Wipe it and start fresh with `pipeline/wordpress/dev-env.sh reset`.
 
@@ -49,10 +64,10 @@ because of the venue's wifi. Rehearse without pauses with `LOTUS_DEMO_AUTO=1 pip
 ```bash
 export PYTHONPATH=$PWD/pipeline/orchestrator/src
 eval "$(pipeline/wordpress/dev-env.sh env)"          # LOTUS_WP_URL + both secrets
-python3.12 -m lotus_pipeline demo 'change the lunch promo price to $12' --case g01 --wp "$LOTUS_WP_URL"
-python3.12 -m lotus_pipeline approve <cr_id> --token <token> --wp "$LOTUS_WP_URL"
-python3.12 -m lotus_pipeline rollback <cr_id> --wp "$LOTUS_WP_URL"
-python3.12 -m lotus_pipeline audit <cr_id>
+python3 -m lotus_pipeline demo 'change the lunch promo price to $12' --case g01 --wp "$LOTUS_WP_URL"
+python3 -m lotus_pipeline approve <cr_id> --token <token> --wp "$LOTUS_WP_URL"
+python3 -m lotus_pipeline rollback <cr_id> --wp "$LOTUS_WP_URL"
+python3 -m lotus_pipeline audit <cr_id>
 ```
 
 Always pass `--wp "$LOTUS_WP_URL"` to `approve` and `rollback` as well. Without it the CLI talks to its
@@ -63,7 +78,7 @@ Other runs worth showing:
 ```bash
 pipeline/e2e/run_e2e.sh                               # 74 steps against the real site, 22 of them attacks: all PASS
 pipeline/wordpress/tests/run.sh                       # mu-plugin integration suite on real WordPress
-(cd pipeline/orchestrator && PYTHONPATH=src python3.12 -m lotus_pipeline.evals)   # full golden-set scoreboard
+(cd pipeline/orchestrator && PYTHONPATH=src python3 -m lotus_pipeline.evals)   # full golden-set scoreboard
 ```
 
 ## 4. Five-minute script
