@@ -36,6 +36,13 @@ die() { log "error: $*"; exit 1; }
 
 random_hex() { php -r 'echo bin2hex(random_bytes(32));'; }
 
+# Verifies "<hash>  <file>" lines on stdin. GNU coreutils has sha512sum; macOS ships shasum.
+sha512_check() {
+  if command -v sha512sum >/dev/null 2>&1; then sha512sum --check --quiet -
+  else shasum -a 512 --check --quiet -
+  fi
+}
+
 # wordpress.org archives are not reachable from every sandbox, so core and the SQLite
 # plugin come from their official GitHub repositories, pinned to release tags.
 fetch_git_tag() { # <repo-url> <tag> <dest>
@@ -62,7 +69,7 @@ download() {
     curl -fsSL -o "$CACHE/wp-cli.phar.partial" "$WP_CLI_URL"
     local expected
     expected="$(curl -fsSL "$WP_CLI_URL.sha512")"
-    echo "$expected  $CACHE/wp-cli.phar.partial" | sha512sum --check --quiet - || die "wp-cli checksum mismatch"
+    echo "$expected  $CACHE/wp-cli.phar.partial" | sha512_check || die "wp-cli checksum mismatch"
     mv "$CACHE/wp-cli.phar.partial" "$CACHE/wp-cli.phar"
   fi
 }
