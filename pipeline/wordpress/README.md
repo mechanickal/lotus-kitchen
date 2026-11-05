@@ -44,6 +44,9 @@ are installed, and fires `do_action('lotus_pipeline_applied', $changeset)`; host
 action to purge it. A closure notice that expires at midnight (`closure_until`) is not purged by anything, so cache TTLs
 should stay short on pages that show it.
 
+Optional `wp-config.php` constants (`LOTUS_ALERT_WEBHOOK`, the break-glass switch, the hardening switches and the
+application-password allow-list) are described under [Lockdown](#lockdown-only-the-pipeline-writes-managed-settings).
+
 The plugin treats a missing secret as "not configured" and answers `503 lotus_not_configured`. It does the same for a secret
 shorter than 32 characters, and for an approval secret equal to the pipeline secret, so it never runs with a weak key.
 
@@ -180,6 +183,7 @@ catalog's URL hosts; images (`src`, `srcset`) must be served by the site; every 
 | Editors erasing history | Changesets have their own capabilities, granted to no role, and cannot be deleted or trashed, so the snapshot (founder undo) and the audit trail survive. |
 | Lost updates and races | `from`/`base_rev` and the staged content hash are checked at stage and again at publish, and a post open in the editor is a conflict. Publish and rollback hold a site-wide lock (an `INSERT IGNORE`, like core's `WP_Upgrader::create_lock()`); a stale lock is taken over with a compare-and-swap and released only by its owner, and settings are re-read once the lock is held. Rollback refuses to undo a changeset whose targets changed since. |
 | Leaky previews | The preview token is 256-bit, stored only as a hash, valid only while staged and for 24 h, and served with noindex, no-store, no-referrer and `DONOTCACHEPAGE` |
+| Edits made around the pipeline (wp-admin, leaked admin or application passwords, other plugins, SQL) | The managed settings can only be written by publish and rollback; other writes are refused or undone and logged, and an integrity check detects what hooks cannot stop. See [Lockdown](#lockdown-only-the-pipeline-writes-managed-settings). |
 | Bad publish | Compensating, not atomic: the snapshot is stored before anything is applied, and put back if applying fails or the request dies mid-apply (shutdown handler), leaving the changeset `failed` and the lock free. Rollback restores the snapshot byte for byte, without kses, because those bytes were already stored. Post content changes go through `wp_update_post`, so they get a native revision; settings and meta changes are covered by the snapshot only. |
 
 **Who can approve.** HS256 is symmetric: any process holding `LOTUS_APPROVAL_SECRET` can mint approvals. In this
@@ -204,9 +208,10 @@ holds the publish/rollback lock (it throws otherwise). Any other write is refuse
 scripts), the context (`rest`, `wp-admin`, `wp-cli`…), the API used and the keys it tried to change:
 
 - `update_option()`, which is what options.php, core's `/wp/v2/settings` and most plugins call: the last
-  `pre_update_option` filter returns the old value, so core writes nothing and returns `false`.
+  `pre_update_option` filter returns the old value, so core writes nothing and returns `false`. Option names are
+  matched case-insensitively, as MySQL matches them, so `LOTUS_SETTINGS_LIVE` is not a way around.
 - `add_option()` and `delete_option()` have no filter that can refuse them, so the guard undoes them in the action core
-  fires right after (`add_option_{$option}`, `delete_option_{$option}`) and clears the option caches.
+  fires right after (`added_option`, `deleted_option`) and clears the option caches.
 - The options are also stripped from `register_setting()` (`show_in_rest` forced off) and from `allowed_options`, so
   even a plugin that registers them does not expose them on `/wp/v2/settings` or a settings screen.
 
@@ -307,7 +312,7 @@ switches it on.
    - the per-block markup rules, a post open in the editor, revisions off, a content edit that keeps the revision ID, an expired preview, rollback after a newer change, a busy lock (the approval survives) and a fatal error mid-publish (snapshot restored, lock released);
    - `503 lotus_not_configured`, using a second server started without the secret constants;
    - the bot's capabilities, application-password logins, a pre-registered `lotus_bot`, editors' access to changesets, and the audit trail, which it reads through `wp_state.php`.
-4. `test_lockdown.py`: an administrator's `update_option` and `delete_option` refused and audited; core's `/wp/v2/settings`
+4. `test_lockdown.py`: an administrator's `update_option`, `add_option` and `delete_option` refused or undone, and audited, also under an upper-case option name; core's `/wp/v2/settings`
    (as an authenticated admin, with a plugin registering the option) leaving it unchanged; break-glass allowed and audited;
    publish and rollback still writing; the integrity check `ok` after publish, `tampered` with the right `diff_keys` after a
    direct SQL `UPDATE`, a signed alert received by a local listener, a forged fingerprint without the HMAC key detected;

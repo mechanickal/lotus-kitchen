@@ -6,7 +6,8 @@
  *   POST /changesets                  validate + stage, returns preview token
  *   GET  /changesets/{id}             changeset record
  *   POST /changesets/{id}/publish     apply, with a founder approval JWT bound to the SHA-256
- *   POST /changesets/{id}/rollback    restore the pre-publish snapshot
+ *   POST /changesets/{id}/rollback    restore the pre-publish snapshot (signature only; logged and alerted)
+ *   GET  /integrity                   compare managed state with the recorded fingerprint
  *
  * The changeset id is read from the signed route only (get_url_params()), never from
  * WordPress's merged parameters, where an unsigned ?id= would take precedence.
@@ -194,6 +195,12 @@ final class RestController
             }
             $changeset = Changesets::mark_rolled_back($changeset);
             Audit::append($changeset, Audit::BOT_ACTOR, 'rolled_back');
+            // Rollback needs only the pipeline signature (so the orchestrator can undo a failed smoke
+            // test unattended), and it re-records the fingerprint, so the integrity check sees nothing
+            // wrong. Every rollback is therefore also logged and alerted for the off-host side to match
+            // against the rollbacks it actually asked for.
+            $entry = SecurityLog::append(Audit::BOT_ACTOR, 'rolled_back', ['changeset' => $changeset->id, 'cr_id' => $changeset->cr_id]);
+            Alert::send('rolled_back', $entry);
             CachePurge::after_change($changeset);
             return new WP_REST_Response(['id' => $changeset->id, 'status' => $changeset->status]);
         });

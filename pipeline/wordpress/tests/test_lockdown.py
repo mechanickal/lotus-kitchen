@@ -75,6 +75,13 @@ class SettingsLockTests(LotusTestCase):
         self.assertEqual(entry["detail"]["via"], "update_option")
         self.assertIn(SETTING, entry["detail"]["changed_keys"])
 
+    def test_option_name_case_does_not_bypass_the_lock(self):
+        before = wp_state("stored-settings")
+        result = wp_state("admin-option", "update-uppercase", SETTING, "Upper-case bypass")
+        self.assertFalse(result["returned"])
+        self.assertEqual(result["stored"], before)
+        self.assertEqual(wp_state("security-log")[-1]["action"], "blocked_direct_write")
+
     def test_admin_delete_option_is_put_back_and_audited(self):
         self.publish(self.stage(self.set_op(SETTING, f"Kept {time.time_ns()}")))  # the option row exists
         before = wp_state("stored-settings")
@@ -194,6 +201,55 @@ class IntegrityTests(LotusTestCase):
         self.assertEqual(result["status"], "tampered")
         self.assertEqual(result["expected"], result["actual"])
         self.assertIn("_fingerprint", result["diff_keys"])
+
+    def test_deleting_the_fingerprint_after_a_publish_is_tampering_not_no_baseline(self):
+        # Red-team INS-01: raw SQL deletes the fingerprint row, then changes a price.
+        self.publish(self.stage(self.set_op(SETTING, f"Baseline {time.time_ns()}")))
+        fingerprint = wp_state("sql-option", "get", "lotus_integrity_fingerprint")
+        self.assertIsInstance(fingerprint, dict)
+        self.addCleanup(wp_state, "sql-option", "set", "lotus_integrity_fingerprint", json.dumps(fingerprint))
+        stored = wp_state("stored-settings")
+        self.assertTrue(wp_state("sql-option", "delete", "lotus_integrity_fingerprint"))
+        wp_state("sql-put-settings", json.dumps({**stored, "promo_lunch": "0.03"}))
+        self.addCleanup(wp_state, "sql-put-settings", json.dumps(stored))
+
+        listener = AlertListener()
+        self.addCleanup(listener.close)
+        result = wp_state_env({"LOTUS_TEST_ALERT_WEBHOOK": listener.url}, "integrity-check")["result"]
+        self.assertEqual(result["status"], "tampered")
+        self.assertIsNone(result["expected"])
+        self.assertEqual(result["diff_keys"], ["_fingerprint"])
+        self.assertEqual(len(listener.received), 1)
+        self.assertEqual(json.loads(listener.received[0][1])["event"], "integrity_mismatch")
+
+    def test_a_pre_seeded_reported_marker_does_not_silence_the_alert(self):
+        # Red-team INS-02: the attacker writes the plain SHA-256 of the state they are about to
+        # create into the "already reported" option before tampering.
+        self.publish(self.stage(self.set_op(SETTING, f"Baseline {time.time_ns()}")))
+        stored = wp_state("stored-settings")
+        wp_state("sql-put-settings", json.dumps({**stored, "promo_lunch": "0.04"}))
+        self.addCleanup(wp_state, "sql-put-settings", json.dumps(stored))
+        actual = self.integrity()["actual"]  # public: computable off-box from the documented algorithm
+        wp_state("sql-option", "set", "lotus_integrity_reported", json.dumps(actual))
+
+        listener = AlertListener()
+        self.addCleanup(listener.close)
+        result = wp_state_env({"LOTUS_TEST_ALERT_WEBHOOK": listener.url}, "integrity-check")["result"]
+        self.assertEqual(result["status"], "tampered")
+        self.assertEqual(len(listener.received), 1, "the seeded marker must not suppress the alert")
+        self.assertEqual(wp_state("security-log")[-1]["action"], "integrity_mismatch")
+
+    def test_every_rollback_is_logged_for_the_off_host_side(self):
+        # Red-team OUT-1: rollback needs only the pipeline signature and re-records the
+        # fingerprint, so integrity stays "ok"; the security log and alert are what show it.
+        staged = self.stage(self.set_op(SETTING, f"Approved {time.time_ns()}"))
+        self.publish(staged)
+        response = self.client.rollback(staged["id"])
+        self.assertEqual(response.status, 200, response.text)
+        self.assertEqual(self.integrity()["status"], "ok")
+        entry = wp_state("security-log")[-1]
+        self.assertEqual(entry["action"], "rolled_back")
+        self.assertEqual(entry["detail"]["changeset"], staged["id"])
 
 
 class HardeningTests(LotusTestCase):

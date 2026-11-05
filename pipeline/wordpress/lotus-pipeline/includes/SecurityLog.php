@@ -6,7 +6,8 @@
  * Stored in one non-autoloaded option, newest entries last, capped at MAX_ENTRIES. An
  * administrator or anyone with database access can still erase it, which is why every entry
  * is also sent to LOTUS_ALERT_WEBHOOK when one is configured: the copy that matters lives
- * off the WordPress host.
+ * off the WordPress host. Appends are read-modify-write, so two at the same instant can lose
+ * one; the webhook copy does not.
  */
 
 namespace Lotus\Pipeline;

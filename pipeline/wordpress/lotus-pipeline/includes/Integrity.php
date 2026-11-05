@@ -12,7 +12,17 @@
  * fingerprint to match without the secret; one who can also read wp-config.php can.
  *
  * check() runs hourly on WP-Cron and on signed GET /lotus/v1/integrity. A mismatch is logged
- * and alerted once per distinct tampered state, not on every run.
+ * and alerted once per distinct tampered state, not on every run. The "already reported" marker
+ * is itself an HMAC under the pipeline secret, so writing that option cannot silence an alert.
+ *
+ * A missing fingerprint only means "no baseline yet" on a site that has never published. Once
+ * lotus_settings_live exists or any changeset has reached publish, the publish path always
+ * recorded one, so a missing or unreadable fingerprint is reported as tampering.
+ *
+ * Everything here lives in the same database an attacker with SQL access can rewrite. An
+ * attacker who deletes the fingerprint, the settings row and every changeset record can still
+ * make the site look never-published; only a copy of the expected fingerprint held off the
+ * host (not built in the reference) closes that.
  */
 
 namespace Lotus\Pipeline;
@@ -25,8 +35,8 @@ final class Integrity
 {
     public const OPTION = 'lotus_integrity_fingerprint';
     public const CRON_HOOK = 'lotus_integrity_check';
-    /** Fingerprint of the tampered state last reported, so an unchanged mismatch is reported once. */
-    private const REPORTED_OPTION = 'lotus_integrity_reported';
+    /** HMAC of the tampered state last reported, so an unchanged mismatch is reported once. */
+    public const REPORTED_OPTION = 'lotus_integrity_reported';
 
     public static function register(): void
     {
@@ -60,7 +70,7 @@ final class Integrity
 
     /**
      * @return array{status: string, expected: ?string, actual: string, checked_at: int, diff_keys: list<string>}
-     *   status is "ok", "tampered", or "no_baseline" before the first publish has recorded one.
+     *   status is "ok", "tampered", or "no_baseline" on a site that has never published.
      */
     public static function check(): array
     {
@@ -69,9 +79,14 @@ final class Integrity
         $record = self::raw_option(self::OPTION);
         $result = ['status' => 'ok', 'expected' => null, 'actual' => $actual, 'checked_at' => time(), 'diff_keys' => []];
 
-        if (!is_array($record) || !isset($record['sha256'], $record['state'], $record['at'], $record['mac'])) {
+        if ($record === null && !self::has_published()) {
             $result['status'] = 'no_baseline';
             return $result;
+        }
+        if (!is_array($record) || !isset($record['sha256'], $record['state'], $record['at'], $record['mac'])) {
+            // Deleted or overwritten: the publish path would have left a well-formed record.
+            $result['diff_keys'] = ['_fingerprint'];
+            return self::report_tampered($result);
         }
         $result['expected'] = (string) $record['sha256'];
         $authentic = is_string($record['mac']) && hash_equals(self::mac($record), $record['mac']);
@@ -84,13 +99,38 @@ final class Integrity
             return $result;
         }
 
+        return self::report_tampered($result);
+    }
+
+    /** Logs and alerts a mismatch, once per distinct (expected, actual) pair. */
+    private static function report_tampered(array $result): array
+    {
         $result['status'] = 'tampered';
-        if (get_option(self::REPORTED_OPTION) !== $actual) {
-            update_option(self::REPORTED_OPTION, $actual, false);
+        // Keyed with the secret: a plain hash of the tampered state could be pre-seeded by the attacker.
+        $marker = hash_hmac('sha256', "lotus-integrity-reported-v1\n{$result['expected']}\n{$result['actual']}", (string) Secrets::pipeline());
+        $reported = get_option(self::REPORTED_OPTION);
+        if (!is_string($reported) || !hash_equals($marker, $reported)) {
+            update_option(self::REPORTED_OPTION, $marker, false);
             $entry = SecurityLog::append('integrity_check', 'integrity_mismatch', $result);
             Alert::send('integrity_mismatch', $entry);
         }
         return $result;
+    }
+
+    /** True once the publish path has written anything, i.e. once a fingerprint must exist. */
+    private static function has_published(): bool
+    {
+        global $wpdb;
+        if (self::raw_option(Settings::OPTION) !== null) {
+            return true;
+        }
+        return (bool) $wpdb->get_var($wpdb->prepare(
+            "SELECT 1 FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
+             WHERE p.post_type = %s AND m.meta_key = %s AND m.meta_value <> %s LIMIT 1",
+            Changesets::POST_TYPE,
+            '_lotus_status',
+            Changeset::STAGED
+        ));
     }
 
     /** Signed GET /lotus/v1/integrity. */

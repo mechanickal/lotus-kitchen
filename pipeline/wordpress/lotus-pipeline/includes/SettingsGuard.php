@@ -9,7 +9,7 @@
  *
  * - update_option(): the last pre_update_option filter hands back the old value, so nothing is written.
  * - add_option() and delete_option() have no filter that can refuse them, so the row is put back
- *   the moment core reports the change (add_option_{$option} / delete_option_{$option}).
+ *   the moment core reports the change (added_option / deleted_option).
  *
  * Break-glass: define('LOTUS_ALLOW_DIRECT_SETTINGS_WRITE', true) in wp-config.php lets direct
  * writes through, still audited as "direct_write_allowed". The integrity check then reports
@@ -42,11 +42,11 @@ final class SettingsGuard
     public static function register(): void
     {
         add_filter('pre_update_option', [self::class, 'filter_update'], PHP_INT_MAX, 3);
+        // The generic hooks, not add_option_{$option}: MySQL compares option names case-insensitively,
+        // so "LOTUS_SETTINGS_LIVE" reaches the same row under a hook name nobody listens to.
+        add_action('added_option', [self::class, 'revert_add'], PHP_INT_MAX, 2);
         add_action('delete_option', [self::class, 'capture_before_delete'], PHP_INT_MAX);
-        foreach (self::protected_options() as $option) {
-            add_action("add_option_{$option}", [self::class, 'revert_add'], PHP_INT_MAX, 2);
-            add_action("delete_option_{$option}", [self::class, 'revert_delete'], PHP_INT_MAX);
-        }
+        add_action('deleted_option', [self::class, 'revert_delete'], PHP_INT_MAX);
         // Never offer the options to core's settings screens or /wp/v2/settings, even if a plugin registers them.
         add_filter('register_setting_args', [self::class, 'unexpose'], PHP_INT_MAX, 4);
         add_filter('allowed_options', [self::class, 'remove_from_option_pages'], PHP_INT_MAX);
@@ -81,10 +81,10 @@ final class SettingsGuard
         return $old_value; // core sees "no change" and writes nothing
     }
 
-    /** add_option_{$option} action: the row was just inserted by someone else; remove it again. */
+    /** added_option action: the row was just inserted by someone else; remove it again. */
     public static function revert_add(string $option, mixed $value): void
     {
-        if (self::$authorized) {
+        if (self::$authorized || !self::is_protected($option)) {
             return;
         }
         if (self::break_glass()) {
@@ -110,7 +110,7 @@ final class SettingsGuard
         }
     }
 
-    /** delete_option_{$option} action (after the DELETE): restores the captured row. */
+    /** deleted_option action (after a successful DELETE): restores the captured row. */
     public static function revert_delete(string $option): void
     {
         $row = self::$deleting[$option] ?? null;
@@ -152,9 +152,10 @@ final class SettingsGuard
         return defined(self::BREAK_GLASS) && constant(self::BREAK_GLASS) === true;
     }
 
+    /** Case-insensitive and trimmed, as MySQL's collation and core's own trim() treat option names. */
     private static function is_protected(string $option): bool
     {
-        return in_array($option, self::protected_options(), true);
+        return in_array(strtolower(trim($option)), self::protected_options(), true);
     }
 
     private static function record(string $action, string $option, string $via, mixed $old_value, mixed $new_value): void

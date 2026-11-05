@@ -123,7 +123,8 @@ class SigningTests(LotusTestCase):
         self.assertError(response, 401, "lotus_bad_signature")
 
     def test_stale_timestamp_is_rejected(self):
-        for skew in (-301, 301):
+        # +302, not +301: the server's clock can tick once between signing and checking, which would make it 300.
+        for skew in (-301, 302):
             with self.subTest(skew=skew):
                 response = self.client.request("GET", "/lotus/v1/settings", timestamp=int(time.time()) + skew)
                 self.assertError(response, 401, "lotus_stale")

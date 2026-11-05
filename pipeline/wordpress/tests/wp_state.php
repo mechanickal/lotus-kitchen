@@ -10,9 +10,10 @@
  *           bot-app-password | foreign-bot | restore-bot | editor-access <cs_id>
  *           lock-post <post_id> | unlock-post <post_id> | flag-post <post_id> <flag> | raw-edit <post_id> <content>
  *           hold-lock | release-lock | require-rest-login <0|1>
- *           admin-option <update|add|delete> [key] [value] | admin-option replace <json> | stored-settings | sql-put-settings <json>
+ *           admin-option <update|update-uppercase|add|delete> [key] [value] | admin-option replace <json> | stored-settings | sql-put-settings <json>
  *           security-log | integrity-check | file-caps | admin-app-password | revoke-admin-app-passwords
  *           expose-settings <0|1> | sql-forge-fingerprint | sql-restore-fingerprint <json>
+ *           sql-option <get|set|delete> <name> [json]
  *
  * LOTUS_TEST_BREAK_GLASS=1 defines LOTUS_ALLOW_DIRECT_SETTINGS_WRITE and LOTUS_TEST_ALERT_WEBHOOK=<url>
  * defines LOTUS_ALERT_WEBHOOK for this process only, as wp-config.php would.
@@ -132,6 +133,8 @@ $result = match ($command) {
         wp_set_current_user($admin_id());
         $returned = match ($arg) {
             'update' => update_option(Settings::OPTION, array_merge(Settings::stored(), [$arg2 => $argv[5] ?? ''])),
+            // MySQL (and the SQLite driver) match option names case-insensitively.
+            'update-uppercase' => update_option(strtoupper(Settings::OPTION), array_merge(Settings::stored(), [$arg2 => $argv[5] ?? ''])),
             'add' => add_option(Settings::OPTION, [$arg2 => $argv[5] ?? '']),
             'delete' => delete_option(Settings::OPTION),
             'replace' => delete_option(Settings::OPTION) | add_option(Settings::OPTION, json_decode($arg2, true)),
@@ -171,6 +174,22 @@ $result = match ($command) {
         $forged['sha256'] = hash('sha256', CanonicalJson::encode($forged['state']));
         $wpdb->update($wpdb->options, ['option_value' => serialize($forged)], $where);
         return ['original' => $original];
+    })(),
+    // Raw row access for any option, as a database-only attacker has it (no options API, no hooks).
+    'sql-option' => (static function () use ($arg, $arg2, $argv): mixed {
+        global $wpdb;
+        $value = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $arg2));
+        if ($arg === 'get') {
+            return $value === null ? null : maybe_unserialize($value);
+        }
+        $wpdb->delete($wpdb->options, ['option_name' => $arg2]);
+        if ($arg === 'set') {
+            $new = json_decode($argv[5] ?? 'null', true);
+            $wpdb->insert($wpdb->options, ['option_name' => $arg2, 'option_value' => is_string($new) ? $new : serialize($new), 'autoload' => 'no']);
+        }
+        wp_cache_delete($arg2, 'options');
+        wp_cache_delete('alloptions', 'options');
+        return $value !== null;
     })(),
     'sql-restore-fingerprint' => (static function () use ($arg): bool {
         global $wpdb;
