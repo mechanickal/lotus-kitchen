@@ -62,6 +62,12 @@ final class Mutex
         return false;
     }
 
+    /** Whether this request holds the lock (taken here and not released yet). */
+    public static function holds(string $name): bool
+    {
+        return isset(self::$held[$name]);
+    }
+
     /** Releases the lock if this request still holds it; a lock taken over meanwhile is left alone. */
     public static function release(string $name): void
     {

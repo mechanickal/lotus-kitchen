@@ -185,6 +185,32 @@ application passwords whenever it resets the role, and refuses to adopt a `lotus
 did not create (`pipeline/wordpress/lotus-pipeline/includes/BotUser.php`). The next step is a role
 with only `read`, with edit capabilities granted through `user_has_cap` only during a signed request.
 
+**21. Your API is locked down, but the owner's nephew has an admin login. What stops him changing the lunch price in wp-admin, and what if he goes to the database?**
+
+In wp-admin, nothing he does reaches the option. `lotus_settings_live` may only be written by
+`Settings::save()` while the request holds the publish lock (`SettingsGuard.php`). Every
+`update_option` from anywhere else gets the old value back from the last `pre_update_option`
+filter, so core writes nothing. `add_option` and `delete_option` cannot be refused, so the guard
+puts the row back right after them. Each attempt is logged as `blocked_direct_write` with his user
+id and sent to the alert webhook. In the database, nothing in WordPress can stop him, so the control
+is detection. Every publish and rollback records a SHA-256 of the managed state, HMAC'd with a key
+in `wp-config.php`. An hourly WP-Cron job and signed `GET /lotus/v1/integrity` compare it with what
+is in the database and name the changed keys (`settings.promo_lunch`). The fix is to roll back or
+republish through the pipeline. `test_lockdown.py` proves both against a real WordPress. What it
+does not do: an admin who can run PHP can unhook the guard, the window can be an hour, and nothing
+on the orchestrator side receives the alert yet.
+
+**22. Why not just block writes with database permissions, or turn the settings into code?**
+
+Both are valid and stronger, and both move the change path out of the founder's reach. A read-only
+grant on `wp_options` breaks WordPress, which writes transients and cron there on every few
+requests, so it would need its own table with its own DB user, which shared hosts rarely offer.
+Settings in code (a deployed PHP file) need a deploy for every price change, which defeats Tier 0.
+The guard keeps the editing path WordPress-native and makes the approved path the only one that
+works through the API; the integrity check covers what PHP cannot stop. For a client on managed
+hosting with database roles, a dedicated settings table written only by the plugin's DB user would
+be the next step.
+
 ## WordPress
 
 **15. Your drift check uses the latest revision ID, autosaves included. What happens when `WP_POST_REVISIONS` is false, or an autosave is updated in place? Why not hash `post_content`?**

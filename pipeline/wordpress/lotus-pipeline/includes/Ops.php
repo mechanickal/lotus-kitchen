@@ -168,6 +168,7 @@ final class Ops
             }
         }
         Settings::save($stored);
+        Integrity::record();
         return true;
     }
 
@@ -211,6 +212,7 @@ final class Ops
             kses_init();
         }
         Settings::save($stored);
+        Integrity::record();
         return $first_error ?? true;
     }
 

@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Lotus dev: test hooks
- * Description: Local development only, installed by dev-env.sh. Lets the integration tests reproduce conditions real sites have: a plugin that dies in save_post, revisions turned off, and a "REST API requires login" hardening rule. Each one is off unless a test switches it on.
+ * Description: Local development only, installed by dev-env.sh. Lets the integration tests reproduce conditions real sites have: a plugin that dies in save_post, revisions turned off, and a "REST API requires login" hardening rule, and a plugin that registers the managed settings for /wp/v2/settings. Each one is off unless a test switches it on.
  */
 
 defined('ABSPATH') || exit;
@@ -25,4 +25,14 @@ add_filter('rest_authentication_errors', static function ($result) {
         return $result;
     }
     return is_user_logged_in() ? $result : new WP_Error('rest_not_logged_in', 'You are not currently logged in.', ['status' => 401]);
+});
+
+// A careless plugin that registers the managed settings option for /wp/v2/settings and options.php.
+add_action('init', static function (): void {
+    if (get_option('lotus_test_expose_settings')) {
+        register_setting('general', 'lotus_settings_live', [
+            'type' => 'object',
+            'show_in_rest' => ['schema' => ['type' => 'object', 'additionalProperties' => ['type' => 'string']]],
+        ]);
+    }
 });

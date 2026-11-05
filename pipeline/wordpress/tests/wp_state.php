@@ -10,13 +10,24 @@
  *           bot-app-password | foreign-bot | restore-bot | editor-access <cs_id>
  *           lock-post <post_id> | unlock-post <post_id> | flag-post <post_id> <flag> | raw-edit <post_id> <content>
  *           hold-lock | release-lock | require-rest-login <0|1>
+ *           admin-option <update|add|delete> [key] [value] | admin-option replace <json> | stored-settings | sql-put-settings <json>
+ *           security-log | integrity-check | file-caps | admin-app-password | revoke-admin-app-passwords
+ *           expose-settings <0|1> | sql-forge-fingerprint | sql-restore-fingerprint <json>
+ *
+ * LOTUS_TEST_BREAK_GLASS=1 defines LOTUS_ALLOW_DIRECT_SETTINGS_WRITE and LOTUS_TEST_ALERT_WEBHOOK=<url>
+ * defines LOTUS_ALERT_WEBHOOK for this process only, as wp-config.php would.
  */
 
 use Lotus\Pipeline\Audit;
 use Lotus\Pipeline\BotUser;
+use Lotus\Pipeline\CanonicalJson;
 use Lotus\Pipeline\Changesets;
+use Lotus\Pipeline\Hardening;
+use Lotus\Pipeline\Integrity;
 use Lotus\Pipeline\Ops;
 use Lotus\Pipeline\RestController;
+use Lotus\Pipeline\SecurityLog;
+use Lotus\Pipeline\Settings;
 
 if (PHP_SAPI !== 'cli' || $argc < 3) {
     fwrite(STDERR, "usage: php wp_state.php <site-dir> <command> [arg]\n");
@@ -25,6 +36,13 @@ if (PHP_SAPI !== 'cli' || $argc < 3) {
 [, $site_dir, $command] = $argv;
 $arg = $argv[3] ?? '';
 $arg2 = $argv[4] ?? '';
+
+if (getenv('LOTUS_TEST_BREAK_GLASS') === '1') {
+    define('LOTUS_ALLOW_DIRECT_SETTINGS_WRITE', true);
+}
+if (getenv('LOTUS_TEST_ALERT_WEBHOOK')) {
+    define('LOTUS_ALERT_WEBHOOK', getenv('LOTUS_TEST_ALERT_WEBHOOK'));
+}
 
 $_SERVER['HTTP_HOST'] = 'localhost';
 require $site_dir . '/wp-load.php';
@@ -109,6 +127,55 @@ $result = match ($command) {
     'hold-lock' => add_option('lotus_lock_' . RestController::LOCK, time() . ':held-by-test', '', false),
     'release-lock' => delete_option('lotus_lock_' . RestController::LOCK),
     'require-rest-login' => update_option('lotus_test_require_rest_login', $arg === '1' ? 1 : 0),
+    // What an administrator (or a plugin running in their request) can do with the options API.
+    'admin-option' => (static function () use ($admin_id, $arg, $arg2, $argv): array {
+        wp_set_current_user($admin_id());
+        $returned = match ($arg) {
+            'update' => update_option(Settings::OPTION, array_merge(Settings::stored(), [$arg2 => $argv[5] ?? ''])),
+            'add' => add_option(Settings::OPTION, [$arg2 => $argv[5] ?? '']),
+            'delete' => delete_option(Settings::OPTION),
+            'replace' => delete_option(Settings::OPTION) | add_option(Settings::OPTION, json_decode($arg2, true)),
+        };
+        Settings::reload();
+        return ['returned' => $returned, 'user' => 'user:' . get_current_user_id(), 'stored' => Settings::stored()];
+    })(),
+    'stored-settings' => Settings::stored(),
+    // A write that never touches the options API: SQL injection, a DB console, a rogue script.
+    'sql-put-settings' => (static function () use ($arg): bool {
+        global $wpdb;
+        return (bool) $wpdb->update($wpdb->options, ['option_value' => serialize(json_decode($arg, true))], ['option_name' => Settings::OPTION]);
+    })(),
+    'security-log' => array_slice(SecurityLog::entries(), -5),
+    'integrity-check' => [
+        'hooked' => has_action(Integrity::CRON_HOOK, [Integrity::class, 'run_scheduled']) !== false,
+        'scheduled' => wp_get_schedule(Integrity::CRON_HOOK),
+        'result' => Integrity::check(),
+    ],
+    'file-caps' => (static function () use ($admin_id): array {
+        $caps = [...Hardening::FILE_CAPS, 'manage_options', 'edit_theme_options'];
+        return array_combine($caps, array_map(static fn(string $cap): bool => user_can($admin_id(), $cap), $caps));
+    })(),
+    'admin-app-password' => (static function () use ($admin_id): array {
+        $user = get_userdata($admin_id());
+        return ['login' => $user->user_login, 'password' => WP_Application_Passwords::create_new_application_password($user->ID, ['name' => 'lotus test admin'])[0]];
+    })(),
+    'revoke-admin-app-passwords' => WP_Application_Passwords::delete_all_application_passwords($admin_id()),
+    'expose-settings' => update_option('lotus_test_expose_settings', $arg === '1' ? 1 : 0),
+    // A DB attacker who also rewrites the stored fingerprint to match: plain SHA-256 is easy, the HMAC is not.
+    'sql-forge-fingerprint' => (static function (): array {
+        global $wpdb;
+        $where = ['option_name' => Integrity::OPTION];
+        $original = maybe_unserialize($wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Integrity::OPTION)));
+        $forged = $original;
+        $forged['state']['settings'] = Settings::stored();
+        $forged['sha256'] = hash('sha256', CanonicalJson::encode($forged['state']));
+        $wpdb->update($wpdb->options, ['option_value' => serialize($forged)], $where);
+        return ['original' => $original];
+    })(),
+    'sql-restore-fingerprint' => (static function () use ($arg): bool {
+        global $wpdb;
+        return (bool) $wpdb->update($wpdb->options, ['option_value' => serialize(json_decode($arg, true))], ['option_name' => Integrity::OPTION]);
+    })(),
 };
 
 echo wp_json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";

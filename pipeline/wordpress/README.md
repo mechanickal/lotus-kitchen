@@ -111,6 +111,7 @@ the common "REST API requires login" hardening sees an authenticated bot rather 
 | `GET /changesets/{id}` | `200 {"id","cr_id","sha256","status","ops","created_at","published_at"}` | `404 lotus_not_found` |
 | `POST /changesets/{id}/publish` `{"approval_token"}` | `200 {"id","status":"published","applied_at"}` | `403 lotus_approval_invalid`, `403 lotus_approval_replay`, `409 lotus_bad_state`, `409 lotus_preview_expired`, `409 lotus_conflict` (nothing applied), `503 lotus_busy` with `Retry-After` (nothing applied), `500 lotus_apply_failed` (undone) |
 | `POST /changesets/{id}/rollback` | `200 {"id","status":"rolled_back"}` | `409 lotus_bad_state`, `409 lotus_conflict` (a target changed since publish) |
+| `GET /integrity` | `200 {"status":"ok"\|"tampered"\|"no_baseline","expected","actual","checked_at","diff_keys":[…]}` (see [Lockdown](#lockdown-only-the-pipeline-writes-managed-settings)) | |
 
 Changeset status: `staged` → `publishing` → `published` → `rolled_back`, or `publishing` → `failed`. `publishing` is
 written, with the snapshot, before anything is applied. If applying fails, or the request dies mid-apply (a fatal error
@@ -190,7 +191,67 @@ shows a confirm page and mints the token only on POST (so link scanners cannot a
 authenticated founder. Moving to an asymmetric algorithm (EdDSA or ES256) would let WordPress and the orchestrator hold
 only the public key.
 
+## Lockdown: only the pipeline writes managed settings
+
+The signed API only protects itself. Without more, an administrator in wp-admin, a leaked admin or application
+password, another plugin or a database console could still change the price or the hours. Three layers close or watch
+those paths. None of them is needed by the theme, which keeps working without the plugin.
+
+**1. Settings lock (`SettingsGuard`).** `lotus_settings_live` and the integrity fingerprint are written only by
+`Settings::save()` and `Integrity::record()`, inside `SettingsGuard::authorized()`, which works only while the request
+holds the publish/rollback lock (it throws otherwise). Any other write is refused and recorded in the site security log
+(`lotus_security_log`, last 200 entries) as `blocked_direct_write`, with the actor (`user:<id>`, or `unknown` for cron and
+scripts), the context (`rest`, `wp-admin`, `wp-cli`…), the API used and the keys it tried to change:
+
+- `update_option()`, which is what options.php, core's `/wp/v2/settings` and most plugins call: the last
+  `pre_update_option` filter returns the old value, so core writes nothing and returns `false`.
+- `add_option()` and `delete_option()` have no filter that can refuse them, so the guard undoes them in the action core
+  fires right after (`add_option_{$option}`, `delete_option_{$option}`) and clears the option caches.
+- The options are also stripped from `register_setting()` (`show_in_rest` forced off) and from `allowed_options`, so
+  even a plugin that registers them does not expose them on `/wp/v2/settings` or a settings screen.
+
+Break-glass: `define('LOTUS_ALLOW_DIRECT_SETTINGS_WRITE', true);` in `wp-config.php` lets direct writes through and logs
+them as `direct_write_allowed`. The integrity check then reports the site as tampered until a signed changeset
+republishes, which is the point: an emergency edit stays visible until it goes through the pipeline.
+
+**2. Tamper detection (`Integrity`).** After every publish, failed publish and rollback, the plugin stores the SHA-256 of
+the canonical JSON of the managed state (the stored `lotus_settings_live` overrides and every `lotus_meta_desc` value),
+the state itself, and an HMAC over both keyed with `LOTUS_PIPELINE_SECRET`. The check reads the state straight from the
+database (no object cache, no option filters) and compares. It runs hourly on WP-Cron (`lotus_integrity_check`) and on
+signed `GET /lotus/v1/integrity`, which answers `{"status","expected","actual","checked_at","diff_keys"}`. `diff_keys` names
+what changed (`settings.promo_lunch`, `meta_desc.12`) and contains `_fingerprint` when the stored fingerprint's HMAC does
+not verify. `status` is `no_baseline` until the first publish records one. A mismatch is logged as `integrity_mismatch`
+and alerted once per distinct tampered state.
+
+This catches what hooks cannot stop: SQL against `wp_options`, code that removes the guard's hooks, break-glass writes. A
+database-only attacker cannot rewrite the fingerprint to match, because the HMAC key is in `wp-config.php`; an attacker who
+can read that file or run PHP can. Detection is not prevention: the response is to roll back or republish through the
+pipeline. Post content edited in the block editor is not fingerprinted; it keeps native revisions, and drift checks
+refuse to publish over it.
+
+**Alerts.** With `define('LOTUS_ALERT_WEBHOOK', 'https://…');` every blocked or break-glass write and every new integrity
+mismatch is POSTed as JSON `{event, site, at, detail}` with `X-Lotus-Timestamp` and
+`X-Lotus-Signature = hex(HMAC-SHA256(LOTUS_PIPELINE_SECRET, "lotus-alert-v1\n" + timestamp + "\n" + hex(sha256(body))))`,
+so the orchestrator can verify it and flag the Trello card. The prefix keeps alert signatures distinct from request
+signatures. The request has a 3 s timeout; the orchestrator-side receiver is not built yet.
+
+**3. Hardening (`Hardening`).** On by default; define a constant as `false` in `wp-config.php` to turn one piece off.
+
+| Constant | Effect |
+|---|---|
+| `LOTUS_HARDEN_XMLRPC` | XML-RPC answers no methods, pingbacks included (`xmlrpc_methods` emptied, `xmlrpc_enabled` false), and no `X-Pingback` header |
+| `LOTUS_HARDEN_USER_ENUMERATION` | `/wp/v2/users` answers 401 to anonymous callers, and the users sitemap is removed |
+| `LOTUS_HARDEN_FILE_EDITS` | Nobody has `edit_themes`, `edit_plugins`, `edit_files`, or the install, upload, update and delete capabilities for plugins and themes (`map_meta_cap`). Background automatic updates do not check user capabilities and keep working. |
+| `LOTUS_APPLICATION_PASSWORD_USERS` | Not set by default. When set (array, or comma-separated logins), only those users may have application passwords. `lotus_bot` never may. |
+
+`define('DISALLOW_FILE_MODS', true);` in `wp-config.php` is stronger than `LOTUS_HARDEN_FILE_EDITS` (it stops core from
+writing code files at all, but also turns off automatic updates) and is the recommended production setting, deployed with
+the plugin. The capability filter is the default for sites that have not set it. An administrator can still activate
+or deactivate plugins that are already installed; this pipeline is a mu-plugin, which wp-admin cannot deactivate.
+
 ## Behaviour beyond the written contract
+
+- `GET /integrity`, the settings lock and the hardening above are additions to the v2 contract.
 
 These choices fill gaps in the contract or tighten it. The orchestrator team should know about them:
 
@@ -246,4 +307,10 @@ switches it on.
    - the per-block markup rules, a post open in the editor, revisions off, a content edit that keeps the revision ID, an expired preview, rollback after a newer change, a busy lock (the approval survives) and a fatal error mid-publish (snapshot restored, lock released);
    - `503 lotus_not_configured`, using a second server started without the secret constants;
    - the bot's capabilities, application-password logins, a pre-registered `lotus_bot`, editors' access to changesets, and the audit trail, which it reads through `wp_state.php`.
-4. A check that the run left no PHP notices from the plugin in `debug.log`.
+4. `test_lockdown.py`: an administrator's `update_option` and `delete_option` refused and audited; core's `/wp/v2/settings`
+   (as an authenticated admin, with a plugin registering the option) leaving it unchanged; break-glass allowed and audited;
+   publish and rollback still writing; the integrity check `ok` after publish, `tampered` with the right `diff_keys` after a
+   direct SQL `UPDATE`, a signed alert received by a local listener, a forged fingerprint without the HMAC key detected;
+   XML-RPC answering no methods, no `X-Pingback` header, `/wp/v2/users` hidden from anonymous callers, and administrators
+   without plugin/theme file capabilities.
+5. A check that the run left no PHP notices from the plugin in `debug.log`.

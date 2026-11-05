@@ -41,9 +41,13 @@ final class Settings
         return $current;
     }
 
+    /**
+     * The only write path for the option. SettingsGuard refuses every other writer, and lets this
+     * one through only while this request holds the publish/rollback lock.
+     */
     public static function save(array $stored): void
     {
-        update_option(self::OPTION, $stored);
+        SettingsGuard::authorized(static fn() => update_option(self::OPTION, $stored));
     }
 
     /**

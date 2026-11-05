@@ -38,6 +38,7 @@ final class RestController
             '/changesets/' . self::ID_PATTERN => [WP_REST_Server::READABLE, 'get_changeset'],
             '/changesets/' . self::ID_PATTERN . '/publish' => [WP_REST_Server::CREATABLE, 'publish_changeset'],
             '/changesets/' . self::ID_PATTERN . '/rollback' => [WP_REST_Server::CREATABLE, 'rollback_changeset'],
+            '/integrity' => [WP_REST_Server::READABLE, 'get_integrity'],
         ];
         foreach ($routes as $route => [$methods, $handler]) {
             register_rest_route(self::REST_NAMESPACE, $route, [
@@ -51,6 +52,12 @@ final class RestController
     public static function get_settings(): WP_REST_Response
     {
         return new WP_REST_Response(['schema_version' => Catalog::SCHEMA_VERSION, 'settings' => Settings::current()]);
+    }
+
+    /** Compares the live managed state with the fingerprint recorded at the last publish or rollback. */
+    public static function get_integrity(): WP_REST_Response
+    {
+        return Integrity::rest();
     }
 
     public static function create_changeset(WP_REST_Request $request): WP_REST_Response|WP_Error
