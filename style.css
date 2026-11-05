@@ -75,3 +75,77 @@ a{color:var(--ac)}img{max-width:100%;height:auto}
   .nav a{display:block;padding:6px 0 8px;white-space:nowrap;font-size:14.5px}
 }
 @media (min-width:640px) and (max-width:899px){.hero.has-photo::before{background:linear-gradient(90deg,rgba(22,13,26,.88) 0,rgba(22,13,26,.8) 46%,rgba(22,13,26,.3) 72%,rgba(22,13,26,.12) 100%),linear-gradient(0deg,rgba(22,13,26,.6),transparent 38%)}}
+/* ---- Hand-finished layer: paper grain, editorial type, tickets, sign. Decoration only; markup text unchanged. ---- */
+:root{--ink2:#94491a;--paper-a:.42;--brush:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 16' preserveAspectRatio='none'%3E%3Cpath d='M3 10.5C30 6 52 12.5 84 8.2 118 3.6 142 9.8 168 6.4c11-1.4 20-.6 29 .9' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'/%3E%3Cpath d='M22 13c34-2.6 70-1.8 104-3.4' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' opacity='.55'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){:root{--ink2:#e8a54b;--paper-a:.5}}
+body{position:relative;font-feature-settings:"kern","liga"}
+body::after{content:"";position:fixed;inset:0;z-index:50;pointer-events:none;opacity:var(--paper-a);mix-blend-mode:multiply;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .7 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){body::after{mix-blend-mode:screen;opacity:.16}}
+h1,h2,h3{letter-spacing:-.012em;text-wrap:balance}
+/* Brand: drawn lotus mark instead of an emoji */
+.brand{display:inline-flex;align-items:center;gap:9px;letter-spacing:-.01em}
+.brand-mark{flex:none;color:var(--ac);transform:translateY(-2px) rotate(-4deg)}
+/* Hero: tighter display type, a brushed saffron stroke, a printed-feel button */
+.hero h1{font-size:clamp(44px,7.6vw,88px);letter-spacing:-.028em;line-height:1;margin-bottom:.28em}
+.hero h1::after{content:"";display:block;width:min(260px,58%);height:14px;margin:.22em 0 0 .06em;background:#e8a54b;-webkit-mask:var(--brush) no-repeat 0 0/100% 100%;mask:var(--brush) no-repeat 0 0/100% 100%;opacity:.95}
+.eyebrow{display:flex;align-items:center;gap:12px;font-family:Fraunces,Georgia,serif;font-style:italic;text-transform:none;letter-spacing:.01em;font-size:18px}
+.eyebrow::before{content:"";width:34px;height:1px;background:currentColor;opacity:.7}
+.btn{border-radius:4px;background:#fbf3e6;color:#2a1f2d;box-shadow:4px 4px 0 #e8a54b;letter-spacing:.01em;transition:transform .2s ease,box-shadow .2s ease}
+.hero.has-photo .btn{box-shadow:4px 4px 0 #e8a54b}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:6px 6px 0 #e8a54b}
+.btn:focus-visible{outline:3px solid #e8a54b;outline-offset:4px}
+/* Promos as tear-off tickets: price on a stub, dashed perforation, a rubber stamp */
+.promos{gap:22px;align-items:start}
+.promos .card.ticket{position:relative;display:grid;grid-template-columns:auto 1fr;grid-template-areas:"price title" "price note";column-gap:24px;align-items:center;border-radius:6px;padding:26px 28px 24px 26px;box-shadow:0 1px 0 var(--bd),0 14px 30px -12px rgba(42,31,45,.28)}
+.ticket h3{grid-area:title;font-size:21px;margin:0 0 .3em}
+.ticket p{grid-area:note;margin:0;color:var(--mu);font-size:15.5px;line-height:1.5;align-self:start}
+.ticket .price{grid-area:price;align-self:stretch;display:block;padding:4px 24px 4px 0;border-right:2px dashed color-mix(in srgb,var(--mu) 45%,transparent);font-size:54px;font-weight:600;line-height:1;letter-spacing:-.03em;font-variant-numeric:lining-nums proportional-nums;padding-top:18px}
+.ticket .price::first-letter{font-size:.48em;vertical-align:.95em;margin-right:2px;letter-spacing:0}
+.ticket::before,.ticket::after{content:"";position:absolute;left:-1px;top:62%;width:13px;height:26px;margin-top:-13px;background:var(--bg);border:1px solid var(--bd);border-left:0;border-radius:0 26px 26px 0}
+.ticket::after{left:auto;right:-1px;border:1px solid var(--bd);border-right:0;border-radius:26px 0 0 26px}
+.stamp{position:absolute;top:-12px;right:24px;padding:5px 9px 4px;background:var(--sf);border:1.5px solid currentColor;border-radius:4px;color:var(--ac);font:600 10.5px/1.1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;transform:rotate(-4deg);box-shadow:inset 0 0 0 2px var(--sf),inset 0 0 0 3px color-mix(in srgb,currentColor 55%,transparent)}
+.stamp-alt{transform:rotate(3deg);color:var(--ink2)}
+/* Menu: editorial plates rather than three identical boxes */
+.section-head{margin-top:72px}
+.kicker,.journal h2,.sign h2{position:relative}
+.kicker{display:inline-block;margin:0;font-family:Fraunces,Georgia,serif;font-style:italic;font-size:clamp(26px,3.4vw,34px);font-weight:500;letter-spacing:-.01em;color:var(--tx)}
+.kicker::after{content:"";display:block;width:100%;min-width:120px;height:10px;margin-top:2px;background:var(--ac);-webkit-mask:var(--brush) no-repeat 0 0/100% 100%;mask:var(--brush) no-repeat 0 0/100% 100%;opacity:.8}
+.cards{margin-top:26px;gap:28px 30px;align-items:start}
+@media (min-width:640px){.cards{grid-template-columns:1.32fr 1fr 1fr}}
+.cards .card{background:none;border:0;box-shadow:none;padding:0;border-radius:0;overflow:visible}
+.cards .card:hover{transform:none;box-shadow:none}
+.card-media{margin:0 0 12px;border-radius:3px;box-shadow:0 1px 0 rgba(42,31,45,.06),0 18px 30px -18px rgba(42,31,45,.5);background:var(--bd);transition:transform .45s cubic-bezier(.2,.7,.2,1),box-shadow .45s ease}
+.cards .card:nth-child(1) .card-media{aspect-ratio:5/4}
+.cards .card:hover .card-media{transform:translateY(-4px);box-shadow:0 26px 38px -20px rgba(42,31,45,.6)}
+.dish{display:block;font-family:Fraunces,Georgia,serif;font-style:italic;font-size:15px;color:var(--mu);margin-bottom:6px}
+.dish::before{content:"\2014\00a0"}
+.cards .card h3{font-size:24px;margin-bottom:.2em;letter-spacing:-.015em}
+.cards .card:nth-child(1) h3{font-size:30px}
+.cards .card h3::after{content:" \2192";display:inline-block;font-family:Inter,system-ui,sans-serif;font-size:.62em;transform:translateX(-4px);opacity:0;transition:transform .3s ease,opacity .3s ease}
+.cards .card:hover h3::after,.cards .card:focus-visible h3::after{opacity:1;transform:translateX(2px)}
+/* Visit: a shopfront card with a torn receipt edge; the journal stays loose */
+.visit{margin:88px auto 72px;gap:44px 56px;align-items:start}
+@media (min-width:800px){.visit{grid-template-columns:5fr 7fr}}
+.visit h2{display:inline-block;font-size:30px}
+.sign{position:relative;background:var(--sf);padding:28px 28px 30px;border:1px solid var(--bd);border-bottom:0;box-shadow:0 18px 30px -22px rgba(42,31,45,.45);-webkit-mask:linear-gradient(#000,#000) top/100% calc(100% - 12px) no-repeat,conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) bottom/16px 12px repeat-x;mask:linear-gradient(#000,#000) top/100% calc(100% - 12px) no-repeat,conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) bottom/16px 12px repeat-x}
+.sign p{margin:.5em 0;padding-bottom:.6em;border-bottom:1px dashed var(--bd)}
+.sign p:last-child{border-bottom:0}
+.sign p.notice{border-bottom:0;border-left:4px solid var(--ac);padding-bottom:10px}
+.journal .post-link{position:relative;padding:16px 0 16px 0;font-family:Fraunces,Georgia,serif;font-size:21px;letter-spacing:-.01em;border-bottom:1px dashed var(--bd);transition:color .2s ease,padding .25s ease}
+.journal .post-link:hover{color:var(--ac);padding-left:8px}
+/* Footer: warmer, perforated */
+.site-footer{background:#efe3d3;border-top:2px dashed color-mix(in srgb,var(--mu) 35%,transparent);padding:40px 0 48px}
+.site-footer strong{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:17px;color:var(--tx)}
+@media (prefers-color-scheme:dark){.site-footer{background:color-mix(in srgb,var(--ac2) 18%,var(--bg))}.ticket{box-shadow:0 14px 30px -12px rgba(0,0,0,.6)}.btn,.hero.has-photo .btn{box-shadow:4px 4px 0 #9c2f4d}.btn:hover{box-shadow:6px 6px 0 #9c2f4d}}
+@media (max-width:639px){.promos .card.ticket:nth-child(2){margin-top:0}.ticket .price{font-size:44px;padding-right:18px}.promos .card.ticket{column-gap:18px;padding:22px 20px}.ticket h3{font-size:19px}.stamp{right:16px}.section-head{margin-top:56px}.sign{transform:none}}
+@media (prefers-reduced-motion:reduce){.btn,.card-media,.journal .post-link,.cards .card h3::after{transition:none}.btn:hover{transform:none}.cards .card:hover .card-media{transform:none}}
+/* Art-direction pass: the footer colour runs to the bottom of short pages; nav reads menus first, booking last. */
+html{background:#efe3d3}
+@media (prefers-color-scheme:dark){html{background:color-mix(in srgb,var(--ac2) 18%,var(--bg))}}
+.nav ul{align-items:center}
+.nav li:has(>a[href*="/lunch-menu"]){order:1}.nav li:has(>a[href*="/weekend-brunch"]){order:2}.nav li:has(>a[href*="/desserts"]){order:3}.nav li:has(>a[href*="/book"]){order:4}
+.nav .current_page_item>a,.nav .current-menu-item>a{color:var(--tx);text-decoration:underline 2px var(--ac);text-underline-offset:7px}
+@media (min-width:640px){.nav li:has(>a[href*="/book"])>a{display:block;padding:6px 14px;border:1.5px solid var(--ac);border-radius:4px;color:var(--ac);font-weight:600;text-decoration:none;transition:background-color .2s ease,color .2s ease}.nav li:has(>a[href*="/book"])>a:hover{background:var(--ac);color:var(--bg)}}
+.content h1{font-size:clamp(36px,5vw,52px);letter-spacing:-.022em}
+.content h1::after{content:"";display:block;width:min(180px,50%);height:10px;margin-top:.18em;background:var(--ac);-webkit-mask:var(--brush) no-repeat 0 0/100% 100%;mask:var(--brush) no-repeat 0 0/100% 100%;opacity:.8}
+@media (prefers-reduced-motion:reduce){.nav a{transition:none}}
