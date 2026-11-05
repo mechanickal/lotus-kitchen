@@ -49,6 +49,8 @@ class QAJudge:
                 ),
                 "ops_json": Spotlit(spotlight(json.dumps(ops, ensure_ascii=False), "planned_ops")),
                 "deterministic_results_json": json.dumps(to_dict(checks)),
+                "evidence_kind": "rendered text of each affected page, before (live) and after (preview); "
+                "no screenshots in this runtime",
                 "diff_regions": Spotlit(spotlight("\n".join(evidence.diff) or "(no visible text changed)", "diff")),
             },
         )

@@ -108,6 +108,7 @@ def test_every_agent_prompt_renders_strictly():
             "change_request_json": "{}",
             "ops_json": "[]",
             "deterministic_results_json": "[]",
+            "evidence_kind": "rendered text",
             "diff_regions": "-",
         },
         "a5-notifier": {"tenant": tenant, "plan_summary_json": "{}"},
