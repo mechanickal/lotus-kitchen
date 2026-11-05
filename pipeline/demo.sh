@@ -47,7 +47,8 @@ live_price() { curl -fsS "$LOTUS_WP_URL/" | grep -o 'class="price">[^<]*' | head
 redact() { sed -E 's/(--token |token=)[^ ]+/\1<token>/g'; }
 
 PY=""
-for candidate in python3.13 python3.12 python3.11 python3; do
+# An activated virtualenv (e.g. the one holding the anthropic package for --live) wins.
+for candidate in ${VIRTUAL_ENV:+"$VIRTUAL_ENV/bin/python"} python3.13 python3.12 python3.11 python3; do
   if command -v "$candidate" >/dev/null 2>&1 &&
     "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
     PY="$candidate"
