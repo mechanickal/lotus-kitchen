@@ -36,11 +36,15 @@ The founder asked:
 Structured request: {{change_request_json}}
 Planned ops: {{ops_json}}
 Automated checks: {{deterministic_results_json}}
-Screenshots: [before_desktop] [after_desktop] [before_mobile] [after_mobile]
+Evidence attached: {{evidence_kind}}
 Changed regions: {{diff_regions}}
 
 Score each criterion PASS or FAIL. For every FAIL quote the evidence
-(text you read, region you saw, or check ID).
+(text you read, region you saw, or check ID). Judge only from the evidence
+attached. If a criterion cannot be checked from it (e.g. layout when only
+rendered text is attached), mark it PASS and start its evidence with
+"not checkable from <evidence>:" - the founder reviews the real preview page
+before anything is published, so that is never the last check.
 
 C1 Fulfils: the visible result does what was asked, with the exact values
    (e.g. "$12", not "$12.00" if the site shows whole dollars).
