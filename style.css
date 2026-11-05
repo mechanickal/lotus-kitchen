@@ -32,3 +32,46 @@ a{color:var(--ac)}img{max-width:100%;height:auto}
 .post-link{display:block;padding:14px 0;border-bottom:1px solid var(--bd);text-decoration:none;color:var(--tx)}
 .site-footer{border-top:1px solid var(--bd);padding:32px 0;color:var(--mu);font-size:15px}
 .site-footer .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px}
+/* Photography (assets/img, see assets/img/CREDITS.md). Without the files the hero keeps its gradient. */
+.hero{position:relative;isolation:isolate;overflow:hidden}
+.hero-img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;max-width:none;object-fit:cover;object-position:72% 50%}
+.hero.has-photo{background:#1b1220;padding:80px 0 104px}
+.hero.has-photo::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(520px 280px at 0 0,rgba(59,31,74,.55),transparent),linear-gradient(180deg,rgba(22,13,26,.72),rgba(22,13,26,.6) 55%,rgba(22,13,26,.78))}
+.hero.has-photo .eyebrow{opacity:.92}.hero.has-photo .lede{opacity:1;max-width:20em}
+.hero.has-photo h1,.hero.has-photo .lede,.hero.has-photo .eyebrow{text-shadow:0 1px 2px rgba(0,0,0,.35),0 2px 24px rgba(0,0,0,.35)}
+.hero.has-photo .btn{box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.hero.has-photo+.promos{margin-top:-56px}
+@media (min-width:900px){
+  .hero.has-photo{display:flex;align-items:center;min-height:clamp(480px,74vh,660px);padding:88px 0 120px}
+  .hero.has-photo>.wrap{width:100%}
+  .hero.has-photo::before{background:radial-gradient(640px 340px at 0 0,rgba(59,31,74,.5),transparent),linear-gradient(90deg,rgba(22,13,26,.88) 0,rgba(22,13,26,.74) 50%,rgba(22,13,26,.18) calc(50% + 220px),rgba(22,13,26,0) 100%),linear-gradient(0deg,rgba(22,13,26,.6),transparent 34%)}
+  /* Text column ends near the viewport centre (50% + 80px at most), where the scrim is still >= .5 */
+  .hero.has-photo h1{max-width:600px}.hero.has-photo .lede{max-width:26em}
+}
+/* Menu cards: one column on phones, a row of three from 640px (avoids a lone 2+1 card). */
+@media (max-width:639px){.cards{grid-template-columns:1fr}}
+@media (min-width:640px){.cards{grid-template-columns:repeat(3,1fr)}}
+.cards .card{display:flex;flex-direction:column;overflow:hidden;color:var(--tx);text-decoration:none;transition:transform .35s ease,box-shadow .35s ease,border-color .35s ease}
+.cards .card h3{color:var(--ac)}.cards .card p{margin:0;color:var(--mu)}
+.cards .card:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(0,0,0,.14);border-color:color-mix(in srgb,var(--ac) 35%,var(--bd))}
+.cards .card:focus-visible{outline:3px solid var(--ac);outline-offset:3px}
+.card-media{display:block;margin:-22px -22px 18px;aspect-ratio:4/3;overflow:hidden;isolation:isolate;border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;background:var(--bd)}
+.card-img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .7s cubic-bezier(.2,.7,.2,1)}
+.cards .card:hover .card-img,.cards .card:focus-visible .card-img{transform:scale(1.05)}
+@media (prefers-reduced-motion:reduce){.cards .card,.card-img{transition:none}.cards .card:hover,.cards .card:hover .card-img,.cards .card:focus-visible .card-img{transform:none}}
+@media (prefers-color-scheme:dark){.hero-img{filter:brightness(.86) saturate(.95)}.card-img{filter:brightness(.88)}.cards .card:hover{box-shadow:0 16px 36px rgba(0,0,0,.45)}}
+/* Phones/tablets: the dish peeks in from the right edge, away from the text; the scrim is darkest behind the copy. */
+@media (max-width:899px){
+  .hero-img{object-position:42% 50%}
+  .hero.has-photo::before{background:linear-gradient(90deg,rgba(22,13,26,.88) 0,rgba(22,13,26,.84) 50%,rgba(22,13,26,.7) 76%,rgba(22,13,26,.24) 100%),linear-gradient(0deg,rgba(22,13,26,.6),transparent 38%)}
+}
+/* Phones: keep the sticky header to two rows (brand, then one swipeable nav row). */
+@media (max-width:639px){
+  .site-header .wrap{row-gap:0;min-height:0;padding-top:10px;padding-bottom:4px}
+  .nav{width:100%;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 32px),transparent)}
+  .nav::-webkit-scrollbar{display:none}
+  .nav ul{flex-wrap:nowrap;gap:16px;padding-right:28px}
+  .hero.has-photo .lede{font-size:18px;max-width:15em}
+  .nav a{display:block;padding:6px 0 8px;white-space:nowrap;font-size:14.5px}
+}
+@media (min-width:640px) and (max-width:899px){.hero.has-photo::before{background:linear-gradient(90deg,rgba(22,13,26,.88) 0,rgba(22,13,26,.8) 46%,rgba(22,13,26,.3) 72%,rgba(22,13,26,.12) 100%),linear-gradient(0deg,rgba(22,13,26,.6),transparent 38%)}}
