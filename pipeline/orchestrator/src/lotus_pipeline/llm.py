@@ -39,6 +39,7 @@ class AgentCall:
     schema: dict[str, Any]
     prompt_version: str = ""  # PromptLibrary.version() of the agent's template
     max_tokens: int = DEFAULT_MAX_TOKENS
+    api_schema: dict[str, Any] | None = None  # sent to the API instead of `schema` when the API needs a simpler shape
 
 
 @dataclass
@@ -101,7 +102,9 @@ class AnthropicProvider:
     def complete(self, call: AgentCall) -> Completion:
         import anthropic
 
-        output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": for_api(call.schema)}}
+        output_config: dict[str, Any] = {
+            "format": {"type": "json_schema", "schema": for_api(call.api_schema or call.schema)}
+        }
         if self._effort.get(call.agent):
             output_config["effort"] = self._effort[call.agent]
         try:

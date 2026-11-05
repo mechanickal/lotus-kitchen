@@ -16,6 +16,7 @@ carry an unrequested change past validation (one request, one kind of effect).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -96,6 +97,30 @@ PLAN_SCOPE: dict[str, PlanScope] = {
     "replace_image": PlanScope(frozenset({"set_featured_image", "upsert_post_blocks"})),
     "other": PlanScope(frozenset({"create_draft", "upsert_post_blocks"})),
 }
+
+
+_NUMBER_TEXT = re.compile(r"(?:S?\$|SGD)?\s*(\d{1,6}(?:,\d{3})*(?:\.\d+)?)")
+
+
+def normalize_intake(data: Any) -> Any:
+    """Turn numeric entities sent as text ("12", "$9.90") into numbers; leave everything else alone.
+
+    The model answers against INTAKE_API_SCHEMA, where every entity is a string. Text that is not a
+    clean number is left as is, so check_intake reports it and the repair round asks again.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("requests"), list):
+        return data
+    for request in data["requests"]:
+        if not isinstance(request, dict) or not isinstance(request.get("entities"), dict):
+            continue
+        spec = INTENTS.get(request.get("intent"), {})
+        for name, value in request["entities"].items():
+            if name in spec and spec[name].kind == "number" and isinstance(value, str):
+                match = _NUMBER_TEXT.fullmatch(value.strip())
+                if match:
+                    number = float(match.group(1).replace(",", ""))
+                    request["entities"][name] = int(number) if number.is_integer() else number
+    return data
 
 
 def check_intake(data: dict[str, Any]) -> list[str]:

@@ -272,16 +272,23 @@ def structured_call(
     schema: dict[str, Any],
     check: SemanticCheck | None = None,
     prompt_version: str = "",
+    api_schema: dict[str, Any] | None = None,
+    normalize: Callable[[Any], Any] | None = None,
 ) -> StructuredResult:
     """Call `agent`, validate its JSON, and allow exactly one repair round."""
     messages = [{"role": "user", "content": user}]
     errors: list[str] = []
     for attempt in range(2):
         call = AgentCall(
-            agent=agent, system=system, messages=list(messages), schema=schema, prompt_version=prompt_version
+            agent=agent,
+            system=system,
+            messages=list(messages),
+            schema=schema,
+            prompt_version=prompt_version,
+            api_schema=api_schema,
         )
         raw = provider.complete(call).text
-        data, errors = _parse(raw, schema, check)
+        data, errors = _parse(raw, schema, check, normalize)
         if not errors:
             return StructuredResult(data=data, repaired=attempt > 0)
         messages += [
@@ -291,11 +298,15 @@ def structured_call(
     raise AgentOutputError(agent, errors)
 
 
-def _parse(raw: str, schema: dict[str, Any], check: SemanticCheck | None) -> tuple[dict[str, Any], list[str]]:
+def _parse(
+    raw: str, schema: dict[str, Any], check: SemanticCheck | None, normalize: Callable[[Any], Any] | None = None
+) -> tuple[dict[str, Any], list[str]]:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         return {}, [f"not valid JSON: {exc.msg} at position {exc.pos}"]
+    if normalize is not None:
+        data = normalize(data)
     errors = validate(data, schema)
     if not errors and check is not None:
         errors = check(data)

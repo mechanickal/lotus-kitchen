@@ -19,12 +19,12 @@ from typing import Any
 
 from ..catalog import Catalog
 from ..config import Clock, Tenant
-from ..intents import INTENTS, check_intake
+from ..intents import INTENTS, check_intake, normalize_intake
 from ..llm import Provider
 from ..models import ChangeRequest, IntakeResult, structured_call
 from ..prompts import PromptLibrary, spotlight
 from ..retrieval import EpisodicMemory
-from ..schema import INTAKE_SCHEMA
+from ..schema import INTAKE_API_SCHEMA, INTAKE_SCHEMA
 
 SAMPLES = 3
 FEW_SHOTS = 4
@@ -62,6 +62,8 @@ class IntakeAgent:
                 system=system,
                 user=user,
                 schema=INTAKE_SCHEMA,
+                api_schema=INTAKE_API_SCHEMA,
+                normalize=normalize_intake,
                 check=check_intake,
                 prompt_version=self._prompts.version("a0-intake"),
             )

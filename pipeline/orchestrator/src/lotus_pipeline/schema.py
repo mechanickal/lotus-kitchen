@@ -66,6 +66,15 @@ INTAKE_SCHEMA = _obj(
     }
 )
 
+# What the model is asked to produce for intake. The structured-output API allows at most 16
+# union-typed parameters per schema, and INTAKE_SCHEMA has one per entity, so the model sends every
+# entity as an optional plain string (omitted when unknown); normalize_intake() turns numeric
+# entities back into numbers before INTAKE_SCHEMA and check_intake validate the result.
+INTAKE_API_SCHEMA = copy.deepcopy(INTAKE_SCHEMA)
+INTAKE_API_SCHEMA["properties"]["requests"]["items"]["properties"]["entities"] = _obj(
+    {name: STR for name in ENTITY_NAMES}, required=[]
+)
+
 CONTEXT_SCHEMA = _obj(
     {
         "queries": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string", "maxLength": 120}},
