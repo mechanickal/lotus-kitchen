@@ -1,0 +1,111 @@
+{
+  "tenant": "lotus-kitchen",
+  "schema_version": "1.0.0",
+  "source": "functions.php lotus_defaults() + option lotus_settings_live",
+  "notes": "Authoritative list of Tier 0 settings. Used inline in prompts (A0/A1/A2), by the ChangeSet compiler, and re-validated server-side by the lotus/v1 endpoint. Keys marked status=proposed do not exist in the theme yet.",
+  "settings": [
+    {
+      "key": "promo_lunch", "status": "live",
+      "label": "Weekday lunch promo price",
+      "type": "decimal", "format": "^\\d{1,3}\\.\\d{2}$", "min": 1, "max": 200, "currency": "SGD",
+      "default": "10.00",
+      "renders_on": ["front-page.php: Weekday Lunch Promo card", "[lotus_promo type=\"lunch\"] shortcode on any page"],
+      "display": "lotus_money(): whole dollars shown without cents ($12), otherwise 2 dp ($12.50)",
+      "synonyms": ["lunch deal", "lunch set", "lunch special", "weekday lunch", "set lunch price"],
+      "risk": { "max_change_pct_without_review": 50 }
+    },
+    {
+      "key": "promo_brunch", "status": "live",
+      "label": "Weekend brunch promo price",
+      "type": "decimal", "format": "^\\d{1,3}\\.\\d{2}$", "min": 1, "max": 200, "currency": "SGD",
+      "default": "14.00",
+      "renders_on": ["front-page.php: Weekend Brunch Promo card", "[lotus_promo type=\"brunch\"] shortcode on any page"],
+      "display": "lotus_money()",
+      "synonyms": ["brunch deal", "weekend brunch", "brunch set", "sunday brunch price"],
+      "risk": { "max_change_pct_without_review": 50 }
+    },
+    {
+      "key": "hours", "status": "live",
+      "label": "Opening hours",
+      "type": "string", "max_length": 80,
+      "default": "Mon–Sun 11am–10pm",
+      "renders_on": ["front-page.php: Visit us", "footer.php: Hours (every page)"],
+      "synonyms": ["opening hours", "opening times", "when are we open", "operating hours"]
+    },
+    {
+      "key": "closure", "status": "live",
+      "label": "Temporary closure / notice banner",
+      "type": "string", "max_length": 140, "allow_empty": true,
+      "default": "",
+      "renders_on": ["front-page.php: notice under Visit us", "footer.php: notice (every page)"],
+      "synonyms": ["closed", "holiday closure", "private event", "public holiday notice", "renovation"],
+      "notes": "No expiry today: a notice stays up until cleared. See proposed closure_until."
+    },
+    {
+      "key": "closure_until", "status": "proposed",
+      "label": "Hide closure notice after this date",
+      "type": "date", "format": "YYYY-MM-DD", "allow_empty": true,
+      "renders_on": [],
+      "synonyms": ["until", "reopening on"]
+    },
+    {
+      "key": "address", "status": "live",
+      "label": "Restaurant address",
+      "type": "string", "max_length": 120,
+      "default": "1 Orchard Road, Singapore",
+      "renders_on": ["front-page.php: Visit us", "footer.php: Visit (every page)"],
+      "synonyms": ["location", "where we are", "branch address"],
+      "risk": { "always_review": true, "reason": "Wrong address sends customers to the wrong place" }
+    },
+    {
+      "key": "hero_title", "status": "live",
+      "label": "Homepage headline",
+      "type": "string", "max_length": 40,
+      "default": "Autumn Feast",
+      "renders_on": ["front-page.php: hero h1"],
+      "synonyms": ["headline", "banner title", "big title", "campaign name", "hero"]
+    },
+    {
+      "key": "hero_sub", "status": "live",
+      "label": "Homepage sub-headline",
+      "type": "string", "max_length": 120,
+      "default": "Seasonal Singapore classics, cooked fresh daily.",
+      "renders_on": ["front-page.php: hero lede"],
+      "synonyms": ["tagline", "banner text", "subtitle"]
+    },
+    {
+      "key": "cta_label", "status": "live",
+      "label": "Homepage button text",
+      "type": "string", "max_length": 24,
+      "default": "Book a table",
+      "renders_on": ["front-page.php: hero button"],
+      "synonyms": ["button", "call to action", "booking button"]
+    },
+    {
+      "key": "cta_url", "status": "live",
+      "label": "Homepage button link",
+      "type": "url",
+      "allowed": ["relative path starting with / (not //)", "https:// on allow-listed hosts: lotuskitchen.sg, wa.me, chope.co"],
+      "default": "/book/",
+      "renders_on": ["front-page.php: hero button href via lotus_cta_url()"],
+      "synonyms": ["booking link", "button link", "reservation link"],
+      "risk": { "always_review_if_external": true }
+    },
+    {
+      "key": "promo_lunch_note", "status": "proposed",
+      "label": "Lunch promo description line",
+      "type": "string", "max_length": 60,
+      "default": "Mon–Fri, 11am–2pm. Main plus drink.",
+      "renders_on": ["front-page.php: Weekday Lunch Promo card (currently hard-coded)"],
+      "synonyms": ["lunch promo hours", "what's included in lunch"]
+    },
+    {
+      "key": "promo_brunch_note", "status": "proposed",
+      "label": "Brunch promo description line",
+      "type": "string", "max_length": 60,
+      "default": "Sat–Sun, 10am–2pm. Shared plates.",
+      "renders_on": ["front-page.php: Weekend Brunch Promo card (currently hard-coded)"],
+      "synonyms": ["brunch hours", "what's included in brunch"]
+    }
+  ]
+}
