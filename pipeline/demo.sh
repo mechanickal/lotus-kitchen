@@ -3,19 +3,29 @@
 #
 #   pipeline/demo.sh                       # site at http://127.0.0.1:8881
 #   PORT=8890 pipeline/demo.sh             # another port
+#   pipeline/demo.sh --list                # the 18 preset founder requests
+#   pipeline/demo.sh g05                   # run preset g05 ("we're closed this sunday ...")
+#   pipeline/demo.sh --live "any message"  # real model: needs ANTHROPIC_API_KEY, LOTUS_MODEL and the anthropic package
 #   LOTUS_DEMO_AUTO=1 pipeline/demo.sh     # no pauses (rehearsal / CI)
 #
-# Needs PHP 8.0+ with pdo_sqlite, git, curl and Python 3.11+. No pip install: the
-# orchestrator runs from source on the standard library. The model is replaced by the
-# recorded golden-case answer (--case), so no API key or network is needed once the
-# WordPress download is cached.
+# Needs PHP 8.0+ with pdo_sqlite, git, curl and Python 3.11+. Preset mode needs no pip
+# install and no API key: the orchestrator runs from source on the standard library and
+# the model is replaced by the recorded answer for that preset request.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ORCH="$ROOT/pipeline/orchestrator"
 DEV="$ROOT/pipeline/wordpress/dev-env.sh"
-REQUEST="${LOTUS_DEMO_REQUEST:-change the lunch promo price to \$12}"
+GOLDEN="$ROOT/docs/ai-agency/rag/lotus-kitchen/golden-requests.jsonl"
 CASE="${LOTUS_DEMO_CASE:-g01}"
+LIVE=""
+case "${1:-}" in
+  --list|-l) LIST=1 ;;
+  --live) LIVE=1; REQUEST="${2:?usage: pipeline/demo.sh --live \"founder message\"}" ;;
+  -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+  "") ;;
+  *) CASE="$1" ;;
+esac
 
 step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
@@ -46,6 +56,31 @@ for candidate in python3.13 python3.12 python3.11 python3; do
 done
 [[ -n "$PY" ]] || { echo "Python 3.11+ is required (macOS: brew install python@3.12)" >&2; exit 1; }
 lotus() { (cd "$ORCH" && PYTHONPATH="$ORCH/src" "$PY" -m lotus_pipeline "$@"); }
+golden() { "$PY" -c 'import json,sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    d = json.loads(line)
+    if sys.argv[2] == "--list": print("  %s  %-16s %s" % (d["id"], d["expect"].get("route"), d["input"]))
+    elif d["id"] == sys.argv[2]: print(d["input"]); break' "$GOLDEN" "$1"; }
+
+if [[ -n "${LIST:-}" ]]; then
+  echo "Preset founder requests (run one with: pipeline/demo.sh <id>)"
+  echo "  id   expected route   request"
+  golden --list
+  echo
+  echo "founder_preview runs all 6 steps; clarify and agency_review stop at step 2 by design (risk routing)."
+  exit 0
+fi
+if [[ -n "$LIVE" ]]; then
+  [[ -n "${ANTHROPIC_API_KEY:-}" && -n "${LOTUS_MODEL:-}" ]] ||
+    { echo "--live needs ANTHROPIC_API_KEY and LOTUS_MODEL set (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
+  "$PY" -c 'import anthropic' 2>/dev/null ||
+    { echo "--live needs the anthropic package for $PY (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
+  MODEL_ARGS=(--provider anthropic)
+else
+  REQUEST="${LOTUS_DEMO_REQUEST:-$(golden "$CASE")}"
+  [[ -n "$REQUEST" ]] || { echo "unknown preset '$CASE'; see: pipeline/demo.sh --list" >&2; exit 1; }
+  MODEL_ARGS=(--case "$CASE")
+fi
 
 step "Lotus pipeline demo: an SME founder updates their website by message"
 "$DEV" up
@@ -60,43 +95,47 @@ pause "the founder sends a request"
 
 step "2/6  Founder: \"$REQUEST\""
 note "intake -> plan -> typed ops -> risk score -> stage on WordPress -> QA -> message to founder"
-OUT="$(lotus demo "$REQUEST" --case "$CASE" --wp "$LOTUS_WP_URL")"
+OUT="$(lotus demo "$REQUEST" "${MODEL_ARGS[@]}" --wp "$LOTUS_WP_URL")"
 printf '%s\n' "$OUT" | redact
-CR="$(printf '%s\n' "$OUT" | sed -nE 's/^Approve: +python -m lotus_pipeline approve (cr_[0-9a-f]+) --token .*/\1/p')"
-TOKEN="$(printf '%s\n' "$OUT" | sed -nE 's/^Approve: +python -m lotus_pipeline approve cr_[0-9a-f]+ --token (.*)$/\1/p')"
-PREVIEW="$(printf '%s\n' "$OUT" | sed -nE 's/^ *Preview: +(http[^ ]+).*/\1/p')"
-if [[ -z "$CR" || -z "$TOKEN" || -z "$PREVIEW" ]]; then
-  note "This request stopped before Founder Preview (clarification or agency review), so the demo ends here."
+# One founder message can hold several requests (e.g. headline + button): each gets its own
+# change request, preview and approval token.
+mapfile -t CRS < <(printf '%s\n' "$OUT" | sed -nE 's/^Approve: +python -m lotus_pipeline approve (cr_[0-9a-f]+) --token .*/\1/p')
+mapfile -t TOKENS < <(printf '%s\n' "$OUT" | sed -nE 's/^Approve: +python -m lotus_pipeline approve cr_[0-9a-f]+ --token (.*)$/\1/p')
+mapfile -t PREVIEWS < <(printf '%s\n' "$OUT" | sed -nE 's/^ *Preview: +(http[^ ]+).*/\1/p')
+if (( ${#CRS[@]} == 0 || ${#CRS[@]} != ${#TOKENS[@]} || ${#PREVIEWS[@]} == 0 )); then
+  note "Routed away from the founder preview on purpose: it needs a clarification or agency-staff review"
+  note "(see Risk above). Nothing was staged or published. Try another one: pipeline/demo.sh --list"
   exit 0
 fi
+(( ${#CRS[@]} > 1 )) && note "This message became ${#CRS[@]} separate change requests, each previewed and approved on its own."
 pause "open the founder's preview"
 
 step "3/6  Preview vs live: same page, staged values, signed token (noindex, no-store)"
-open_url "$PREVIEW"
-note "Live site still shows $(live_price): nothing is published until the founder approves."
+for url in "${PREVIEWS[@]}"; do open_url "$url"; done
+note "Live site is unchanged (lunch promo still $(live_price)): nothing is published until the founder approves."
 pause "try to publish with a forged approval"
 
-FORGED="${TOKEN%?}x"
-[[ "$FORGED" == "$TOKEN" ]] && FORGED="${TOKEN%?}y"
+FORGED="${TOKENS[0]%?}x"
+[[ "$FORGED" == "${TOKENS[0]}" ]] && FORGED="${TOKENS[0]%?}y"
 step "4/6  Attack: tampered approval token"
-lotus approve "$CR" --token "$FORGED" --wp "$LOTUS_WP_URL" 2>&1 | redact || true
-note "Live site: $(live_price) (unchanged)"
+lotus approve "${CRS[0]}" --token "$FORGED" --wp "$LOTUS_WP_URL" 2>&1 | redact || true
+note "Rejected: nothing published (lunch promo still $(live_price))."
 pause "the founder approves for real"
 
 step "5/6  Founder approves: publish exactly the changeset they previewed (bound by SHA-256)"
-lotus approve "$CR" --token "$TOKEN" --wp "$LOTUS_WP_URL" | redact
-note "Live site: $(live_price)"
+for i in "${!CRS[@]}"; do lotus approve "${CRS[$i]}" --token "${TOKENS[$i]}" --wp "$LOTUS_WP_URL" | redact; done
+note "Live site updated (lunch promo now $(live_price))."
 open_url "$LOTUS_WP_URL/"
 pause "replay the same approval"
 
 step "     Replay: the same approval cannot be used twice"
-lotus approve "$CR" --token "$TOKEN" --wp "$LOTUS_WP_URL" 2>&1 | redact || true
+lotus approve "${CRS[0]}" --token "${TOKENS[0]}" --wp "$LOTUS_WP_URL" 2>&1 | redact || true
 pause "undo the change"
 
 step "6/6  One-click undo"
-lotus rollback "$CR" --wp "$LOTUS_WP_URL"
-note "Live site: $(live_price)"
-note "Audit trail: PYTHONPATH=pipeline/orchestrator/src $PY -m lotus_pipeline audit $CR"
+for (( i=${#CRS[@]}-1; i>=0; i-- )); do lotus rollback "${CRS[$i]}" --wp "$LOTUS_WP_URL"; done
+note "Back to the original site (lunch promo $(live_price))."
+note "Audit trail: PYTHONPATH=pipeline/orchestrator/src $PY -m lotus_pipeline audit ${CRS[0]}"
 pause "show the golden-set scoreboard"
 
 step "Golden-set regression (recorded model answers + fake WordPress: tests the deterministic layers, not a model)"

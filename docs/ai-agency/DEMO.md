@@ -58,8 +58,39 @@ commands in front of the panel.
 | 6. Undo | One-click rollback, live is back to **$10** |
 | Scoreboard | Golden-set gates: 18/18 intent, 14/14 ops, 0 unsafe ops |
 
-`--case g01` replays the recorded model answer for that request. The demo needs no API key and can't fail
-because of the venue's wifi. Rehearse without pauses with `LOTUS_DEMO_AUTO=1 pipeline/demo.sh`.
+### Which request it sends
+
+Text you type at the "Enter" pauses is ignored: the demo sends a preset request, and by default that's g01.
+To show a different one:
+
+```bash
+pipeline/demo.sh --list      # the 18 preset founder requests and where each is routed
+pipeline/demo.sh g08         # "make the homepage headline 'Winter Warmers' and button say 'Reserve now'"
+pipeline/demo.sh g15         # prompt injection: stopped and sent to agency review (risk 100)
+pipeline/demo.sh g03         # ambiguous "change the promo to 18": the founder gets a clarifying question
+```
+
+Presets replay a recorded model answer for that exact request. They need no API key and can't fail
+because of the venue's wifi. Presets routed to `clarify` or `agency_review` stop after step 2 on purpose,
+which shows the risk routing. Rehearse without pauses with `LOTUS_DEMO_AUTO=1 pipeline/demo.sh g01`.
+
+### Your own messages (live model)
+
+Free-form messages need a real model. You need a Claude API key from <https://console.anthropic.com>
+(billed per use; one demo request costs cents) and the `anthropic` package in a virtualenv:
+
+```bash
+sudo apt install -y python3-venv
+python3 -m venv ~/lotus-venv && source ~/lotus-venv/bin/activate
+pip install anthropic
+export ANTHROPIC_API_KEY=...          # never commit it
+export LOTUS_MODEL=...                # a current Claude model id
+pipeline/demo.sh --live 'change the brunch promo to $16'
+```
+
+Use single quotes around the message: inside double quotes bash turns `$16` into an empty string. Live
+answers can vary from run to run, so use presets for the interview itself and keep live mode for "try
+your own message" moments.
 
 ## 3. The same flow by hand
 
