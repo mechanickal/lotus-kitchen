@@ -1,7 +1,7 @@
 <?php
 /**
- * Site-level security trail for events that belong to no changeset: blocked or break-glass
- * writes to protected options and integrity mismatches.
+ * Site-level security trail: blocked or break-glass writes to protected options, integrity
+ * mismatches, and every rollback (which the integrity check cannot see).
  *
  * Stored in one non-autoloaded option, newest entries last, capped at MAX_ENTRIES. An
  * administrator or anyone with database access can still erase it, which is why every entry

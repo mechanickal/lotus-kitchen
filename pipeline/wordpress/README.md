@@ -116,6 +116,10 @@ the common "REST API requires login" hardening sees an authenticated bot rather 
 | `POST /changesets/{id}/rollback` | `200 {"id","status":"rolled_back"}` | `409 lotus_bad_state`, `409 lotus_conflict` (a target changed since publish) |
 | `GET /integrity` | `200 {"status":"ok"\|"tampered"\|"no_baseline","expected","actual","checked_at","diff_keys":[…]}` (see [Lockdown](#lockdown-only-the-pipeline-writes-managed-settings)) | |
 
+Rollback needs only the request signature, not a founder approval, so the orchestrator can undo a failed smoke test
+unattended. Every successful rollback is therefore also written to the site security log as `rolled_back` and sent to
+`LOTUS_ALERT_WEBHOOK`, because the integrity check cannot see it (rollback re-records the fingerprint).
+
 Changeset status: `staged` → `publishing` → `published` → `rolled_back`, or `publishing` → `failed`. `publishing` is
 written, with the snapshot, before anything is applied. If applying fails, or the request dies mid-apply (a fatal error
 or timeout in another plugin's `save_post` hook), the snapshot is put back, the changeset becomes `failed` and the lock is
@@ -183,7 +187,7 @@ catalog's URL hosts; images (`src`, `srcset`) must be served by the site; every 
 | Editors erasing history | Changesets have their own capabilities, granted to no role, and cannot be deleted or trashed, so the snapshot (founder undo) and the audit trail survive. |
 | Lost updates and races | `from`/`base_rev` and the staged content hash are checked at stage and again at publish, and a post open in the editor is a conflict. Publish and rollback hold a site-wide lock (an `INSERT IGNORE`, like core's `WP_Upgrader::create_lock()`); a stale lock is taken over with a compare-and-swap and released only by its owner, and settings are re-read once the lock is held. Rollback refuses to undo a changeset whose targets changed since. |
 | Leaky previews | The preview token is 256-bit, stored only as a hash, valid only while staged and for 24 h, and served with noindex, no-store, no-referrer and `DONOTCACHEPAGE` |
-| Edits made around the pipeline (wp-admin, leaked admin or application passwords, other plugins, SQL) | The managed settings can only be written by publish and rollback; other writes are refused or undone and logged, and an integrity check detects what hooks cannot stop. See [Lockdown](#lockdown-only-the-pipeline-writes-managed-settings). |
+| Edits made around the pipeline (wp-admin, leaked admin or application passwords, other plugins, SQL) | The managed settings are written only by publish and rollback; other writes through the options API are refused or undone and logged, and an integrity check detects what hooks cannot stop. Code already running inside WordPress is not stopped by either (see [Lockdown](#lockdown-only-the-pipeline-writes-managed-settings), "Limits"). |
 | Bad publish | Compensating, not atomic: the snapshot is stored before anything is applied, and put back if applying fails or the request dies mid-apply (shutdown handler), leaving the changeset `failed` and the lock free. Rollback restores the snapshot byte for byte, without kses, because those bytes were already stored. Post content changes go through `wp_update_post`, so they get a native revision; settings and meta changes are covered by the snapshot only. |
 
 **Who can approve.** HS256 is symmetric: any process holding `LOTUS_APPROVAL_SECRET` can mint approvals. In this
@@ -225,8 +229,11 @@ the state itself, and an HMAC over both keyed with `LOTUS_PIPELINE_SECRET`. The 
 database (no object cache, no option filters) and compares. It runs hourly on WP-Cron (`lotus_integrity_check`) and on
 signed `GET /lotus/v1/integrity`, which answers `{"status","expected","actual","checked_at","diff_keys"}`. `diff_keys` names
 what changed (`settings.promo_lunch`, `meta_desc.12`) and contains `_fingerprint` when the stored fingerprint's HMAC does
-not verify. `status` is `no_baseline` until the first publish records one. A mismatch is logged as `integrity_mismatch`
-and alerted once per distinct tampered state.
+not verify. `status` is `no_baseline` only on a site that has never published (no `lotus_settings_live` row and no
+changeset past `staged`); once it has, a missing or malformed fingerprint is `tampered` with `diff_keys: ["_fingerprint"]`.
+A mismatch is logged as `integrity_mismatch` and alerted once per distinct tampered state. The "already reported" marker
+(`lotus_integrity_reported`) is an HMAC under the pipeline secret, so an attacker who writes it cannot silence the alert;
+deleting it only causes a repeat alert.
 
 This catches what hooks cannot stop: SQL against `wp_options`, code that removes the guard's hooks, break-glass writes. A
 database-only attacker cannot rewrite the fingerprint to match, because the HMAC key is in `wp-config.php`; an attacker who
@@ -234,8 +241,16 @@ can read that file or run PHP can. Detection is not prevention: the response is 
 pipeline. Post content edited in the block editor is not fingerprinted; it keeps native revisions, and drift checks
 refuse to publish over it.
 
-**Alerts.** With `define('LOTUS_ALERT_WEBHOOK', 'https://…');` every blocked or break-glass write and every new integrity
-mismatch is POSTed as JSON `{event, site, at, detail}` with `X-Lotus-Timestamp` and
+**Limits (found by red-teaming).** `SettingsGuard::authorized()` is an in-process gate, not a security boundary: `Mutex`,
+`Settings` and `Integrity` are ordinary PHP classes, so code already running in WordPress can take the publish lock, save
+and re-record a valid fingerprint, and the check then reports `ok` without that code ever handling the secret. Everything
+the check relies on is also in the database: an attacker with SQL access who deletes the fingerprint, the settings row and
+every changeset record makes the site look never-published, can delete changeset records with their undo snapshots, and
+can erase `lotus_security_log`. The answer to all of these is off the host (an orchestrator-held expected fingerprint and
+changeset copy, and the alert receiver), none of which is built yet.
+
+**Alerts.** With `define('LOTUS_ALERT_WEBHOOK', 'https://…');` every blocked or break-glass write, every rollback and every
+new integrity mismatch is POSTed as JSON `{event, site, at, detail}` with `X-Lotus-Timestamp` and
 `X-Lotus-Signature = hex(HMAC-SHA256(LOTUS_PIPELINE_SECRET, "lotus-alert-v1\n" + timestamp + "\n" + hex(sha256(body))))`,
 so the orchestrator can verify it and flag the Trello card. The prefix keeps alert signatures distinct from request
 signatures. The request has a 3 s timeout; the orchestrator-side receiver is not built yet.
@@ -244,7 +259,7 @@ signatures. The request has a 3 s timeout; the orchestrator-side receiver is not
 
 | Constant | Effect |
 |---|---|
-| `LOTUS_HARDEN_XMLRPC` | XML-RPC answers no methods, pingbacks included (`xmlrpc_methods` emptied, `xmlrpc_enabled` false), and no `X-Pingback` header |
+| `LOTUS_HARDEN_XMLRPC` | XML-RPC exposes no `wp.*`, `metaWeblog.*` or `pingback.*` methods (`xmlrpc_methods` emptied, `xmlrpc_enabled` false; core still answers its inert `system.*` introspection methods), and no `X-Pingback` header |
 | `LOTUS_HARDEN_USER_ENUMERATION` | `/wp/v2/users` answers 401 to anonymous callers, and the users sitemap is removed |
 | `LOTUS_HARDEN_FILE_EDITS` | Nobody has `edit_themes`, `edit_plugins`, `edit_files`, or the install, upload, update and delete capabilities for plugins and themes (`map_meta_cap`). Background automatic updates do not check user capabilities and keep working. |
 | `LOTUS_APPLICATION_PASSWORD_USERS` | Not set by default. When set (array, or comma-separated logins), only those users may have application passwords. `lotus_bot` never may. |
@@ -315,7 +330,9 @@ switches it on.
 4. `test_lockdown.py`: an administrator's `update_option`, `add_option` and `delete_option` refused or undone, and audited, also under an upper-case option name; core's `/wp/v2/settings`
    (as an authenticated admin, with a plugin registering the option) leaving it unchanged; break-glass allowed and audited;
    publish and rollback still writing; the integrity check `ok` after publish, `tampered` with the right `diff_keys` after a
-   direct SQL `UPDATE`, a signed alert received by a local listener, a forged fingerprint without the HMAC key detected;
+   direct SQL `UPDATE`, a signed alert received by a local listener, a forged fingerprint without the HMAC key detected,
+   a fingerprint deleted with SQL reported as `tampered` (not `no_baseline`), a pre-seeded "already reported" marker not
+   silencing the alert, and every rollback logged;
    XML-RPC answering no methods, no `X-Pingback` header, `/wp/v2/users` hidden from anonymous callers, and administrators
    without plugin/theme file capabilities.
 5. A check that the run left no PHP notices from the plugin in `debug.log`.

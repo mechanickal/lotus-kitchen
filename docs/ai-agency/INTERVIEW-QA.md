@@ -197,8 +197,9 @@ is detection. Every publish and rollback records a SHA-256 of the managed state,
 in `wp-config.php`. An hourly WP-Cron job and signed `GET /lotus/v1/integrity` compare it with what
 is in the database and name the changed keys (`settings.promo_lunch`). The fix is to roll back or
 republish through the pipeline. `test_lockdown.py` proves both against a real WordPress. What it
-does not do: an admin who can run PHP can unhook the guard, the window can be an hour, and nothing
-on the orchestrator side receives the alert yet.
+does not do: an admin who can run PHP can unhook the guard, or simply call the plugin's own classes
+to save and re-record a valid fingerprint; the window can be an hour; and nothing on the
+orchestrator side receives the alert yet.
 
 **22. Why not just block writes with database permissions, or turn the settings into code?**
 
@@ -210,6 +211,22 @@ The guard keeps the editing path WordPress-native and makes the approved path th
 works through the API; the integrity check covers what PHP cannot stop. For a client on managed
 hosting with database roles, a dedicated settings table written only by the plugin's DB user would
 be the next step.
+
+**23. You red-teamed your own lockdown. What got through, and what did you do about it?**
+
+Two agents attacked the site: an insider with admin and SQL access, and an outsider holding only
+the pipeline secret. The options-API, REST, XML-RPC, replay and forged-approval attacks all held.
+Two detection bypasses got through and are fixed with regression tests. Deleting the fingerprint
+row with SQL made a tampered site report `no_baseline`; now a missing fingerprint on a site that
+has published is `tampered`. Pre-seeding the "already reported" option with the public hash of the
+tampered state silenced the alert; the marker is now an HMAC under the pipeline secret. Two
+findings are design limits I documented rather than hid. Rollback needs only the pipeline secret,
+so a leaked orchestrator key can undo a founder-approved change, and the integrity check stays
+`ok`. Every rollback is now logged and alerted, and the real fix is a founder-signed undo token
+minted with the approval. And code already running inside WordPress can call the plugin's own
+classes, so against it the lock is a convenience, not a boundary. Both, plus SQL deletion of the
+security log and changeset snapshots, point the same way: the expected fingerprint and the audit
+copy have to live off the host, which is the next thing to build (README §6.1, "Red-team results").
 
 ## WordPress
 
