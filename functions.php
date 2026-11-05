@@ -61,7 +61,7 @@ add_action('after_setup_theme', function () {
     register_nav_menu('primary', __('Primary menu', 'lotus-kitchen'));
 });
 add_action('wp_enqueue_scripts', function () {
-    wp_enqueue_style('lotus-fonts', 'https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600&family=Inter:wght@400;600&display=swap', [], null);
+    wp_enqueue_style('lotus-fonts', 'https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;600&display=swap', [], null);
     wp_enqueue_style('lotus-style', get_stylesheet_uri(), [], wp_get_theme()->get('Version'));
 });
 

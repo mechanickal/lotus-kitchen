@@ -79,8 +79,9 @@ a{color:var(--ac)}img{max-width:100%;height:auto}
 :root{--ink2:#94491a;--paper-a:.42;--brush:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 16' preserveAspectRatio='none'%3E%3Cpath d='M3 10.5C30 6 52 12.5 84 8.2 118 3.6 142 9.8 168 6.4c11-1.4 20-.6 29 .9' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'/%3E%3Cpath d='M22 13c34-2.6 70-1.8 104-3.4' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' opacity='.55'/%3E%3C/svg%3E")}
 @media (prefers-color-scheme:dark){:root{--ink2:#e8a54b;--paper-a:.5}}
 body{position:relative;font-feature-settings:"kern","liga"}
-body::after{content:"";position:fixed;inset:0;z-index:50;pointer-events:none;opacity:var(--paper-a);mix-blend-mode:multiply;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .7 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
-@media (prefers-color-scheme:dark){body::after{mix-blend-mode:screen;opacity:.16}}
+html{position:relative;min-height:100%}
+html::after{content:"";position:absolute;inset:0;z-index:50;pointer-events:none;opacity:var(--paper-a);mix-blend-mode:multiply;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .7 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){html::after{mix-blend-mode:screen;opacity:.16}}
 h1,h2,h3{letter-spacing:-.012em;text-wrap:balance}
 /* Brand: drawn lotus mark instead of an emoji */
 .brand{display:inline-flex;align-items:center;gap:9px;letter-spacing:-.01em}
@@ -146,6 +147,7 @@ html{background:#efe3d3}
 .nav li:has(>a[href*="/lunch-menu"]){order:1}.nav li:has(>a[href*="/weekend-brunch"]){order:2}.nav li:has(>a[href*="/desserts"]){order:3}.nav li:has(>a[href*="/book"]){order:4}
 .nav .current_page_item>a,.nav .current-menu-item>a{color:var(--tx);text-decoration:underline 2px var(--ac);text-underline-offset:7px}
 @media (min-width:640px){.nav li:has(>a[href*="/book"])>a{display:block;padding:6px 14px;border:1.5px solid var(--ac);border-radius:4px;color:var(--ac);font-weight:600;text-decoration:none;transition:background-color .2s ease,color .2s ease}.nav li:has(>a[href*="/book"])>a:hover{background:var(--ac);color:var(--bg)}}
+.content.wrap{padding-left:20px;padding-right:20px}
 .content h1{font-size:clamp(36px,5vw,52px);letter-spacing:-.022em}
 .content h1::after{content:"";display:block;width:min(180px,50%);height:10px;margin-top:.18em;background:var(--ac);-webkit-mask:var(--brush) no-repeat 0 0/100% 100%;mask:var(--brush) no-repeat 0 0/100% 100%;opacity:.8}
 @media (prefers-reduced-motion:reduce){.nav a{transition:none}}
