@@ -60,7 +60,7 @@ def make_pipeline(catalog, clock, wp):
             tenant=tenant,
             secrets_=SECRETS,
             clock=clock,
-            exclude_example=case_id,
+            sleep=lambda _seconds: None,
         )
         return pipeline, provider
 

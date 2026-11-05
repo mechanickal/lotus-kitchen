@@ -6,7 +6,7 @@
     <?php if (is_singular()) { the_content(); } else { the_excerpt(); } ?>
   </article>
 <?php endwhile; the_posts_pagination(); else : ?>
-  <h1>Nothing here yet</h1><p>Check back soon.</p>
+  <h1><?php esc_html_e('Nothing here yet', 'lotus-kitchen'); ?></h1><p><?php esc_html_e('Check back soon.', 'lotus-kitchen'); ?></p>
 <?php endif; ?>
 </main>
 <?php get_footer(); ?>

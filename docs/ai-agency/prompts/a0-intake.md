@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Techniques** | Role prompting · Structured output (JSON Schema / function calling) · **Dynamic few-shot** (k = 4 nearest approved requests from episodic memory) · **Self-consistency** (n = 3 samples at T = 0.7, majority vote per field; disagreement → risk +40) |
-| **Model tier** | small/fast |
+| **Techniques** | Role prompting · Structured output (JSON Schema / function calling) · **Dynamic few-shot** (k = 4 nearest approved requests from episodic memory) · **Self-consistency** (3 independent samples with default sampling, majority vote per entity: exact match for enums, numbers, dates and quoted strings, only the numbers and times for descriptive text; any disagreement → risk +40, no majority on a required entity → clarifying question) |
+| **Model tier** | small/fast (reference: the model in `LOTUS_MODEL`, effort `low`; no temperature is sent) |
 | **Inputs** | transcript (spotlighted), settings catalog (inline), intent catalog |
 | **Output** | `ChangeRequest` |
 | **Version** | intake@1.3 |
@@ -95,3 +95,11 @@ Input: `<untrusted source="founder_voice_transcript">hey change the lunch promo 
   "injection_suspected": false
 }
 ```
+
+## What the vote does and does not catch
+
+The three samples see the same transcript, so the vote only measures how stable the model's reading
+is. It catches an ambiguous phrase that the model resolves differently each time (g07 in the golden
+set: one sample picks the wrong year). It cannot catch an error all three samples share, such as
+speech-to-text writing "twenty" for "twelve". Those are caught downstream: a price change over 50 %
+adds +50 risk, and A5 reads every price and date back to the founder before anything is approved.

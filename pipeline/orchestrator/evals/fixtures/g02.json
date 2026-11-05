@@ -60,7 +60,7 @@
    "queries": [
     "lunch deal price",
     "weekday lunch promo",
-    "$10 lunch set"
+    "lunch set price"
    ],
    "injection_suspected": false
   }
@@ -132,5 +132,12 @@
    "heads_up": "Your post \"Autumn Lunch Is Back\" still mentions the $10 lunch set. Update it too?",
    "question": null
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225",
+  "qa": "ab154dc10a6014b2",
+  "notifier": "f5b581bdef31e7e4"
+ }
 }

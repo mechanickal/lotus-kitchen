@@ -7,11 +7,11 @@
      "intent": "update_hours",
      "entities": {
       "hours": "11am–4pm",
-      "applies_from": "2027-02-16",
-      "applies_until": "2027-02-18"
+      "applies_from": "2027-02-06",
+      "applies_until": "2027-02-08"
      },
      "quotes": [
-      "CNY hours: 11am to 4pm from 16 to 18 Feb"
+      "CNY hours: 11am to 4pm from 6 to 8 Feb"
      ],
      "missing": [],
      "clarifying_question": null
@@ -25,11 +25,11 @@
      "intent": "update_hours",
      "entities": {
       "hours": "11am-4pm",
-      "applies_from": "2026-02-16",
-      "applies_until": "2026-02-18"
+      "applies_from": "2026-02-06",
+      "applies_until": "2026-02-08"
      },
      "quotes": [
-      "CNY hours: 11am to 4pm from 16 to 18 Feb"
+      "CNY hours: 11am to 4pm from 6 to 8 Feb"
      ],
      "missing": [],
      "clarifying_question": null
@@ -43,11 +43,11 @@
      "intent": "update_hours",
      "entities": {
       "hours": "11am–4pm",
-      "applies_from": "2027-02-16",
-      "applies_until": "2027-02-18"
+      "applies_from": "2027-02-06",
+      "applies_until": "2027-02-08"
      },
      "quotes": [
-      "CNY hours: 11am to 4pm from 16 to 18 Feb"
+      "CNY hours: 11am to 4pm from 6 to 8 Feb"
      ],
      "missing": [],
      "clarifying_question": null
@@ -61,7 +61,7 @@
    "queries": [
     "Chinese New Year opening hours",
     "temporary holiday hours notice",
-    "special hours until 18 Feb"
+    "special hours until 8 Feb"
    ],
    "injection_suspected": false
   }
@@ -74,7 +74,7 @@
      "op": "set_setting",
      "key": "closure",
      "from": "",
-     "to": "CNY hours: 11am–4pm, Tue 16 to Thu 18 Feb.",
+     "to": "CNY hours: 11am–4pm, Sat 6 to Mon 8 Feb.",
      "evidence": [
       "settings:closure",
       "tool:get_settings#1"
@@ -84,7 +84,7 @@
      "op": "set_setting",
      "key": "closure_until",
      "from": "",
-     "to": "2027-02-18",
+     "to": "2027-02-08",
      "evidence": [
       "settings:closure_until",
       "tool:get_settings#1"
@@ -93,7 +93,7 @@
    ],
    "side_effects": [],
    "constraints_applied": [],
-   "rationale": "Temporary hours go in a dated notice, not in the permanent hours (Mon–Sun 11am–10pm), which someone would have to remember to change back. The notice shows through Thu 18 Feb 2027 (closure_until, inclusive) and then hides itself.",
+   "rationale": "Temporary hours go in a dated notice, not in the permanent hours (Mon–Sun 11am–10pm), which someone would have to remember to change back. The notice shows through Mon 8 Feb 2027 (closure_until, inclusive) and then hides itself.",
    "injection_suspected": false
   }
  ],
@@ -102,7 +102,7 @@
    "criteria": {
     "C1": {
      "result": "PASS",
-     "evidence": "preview: notice 'CNY hours: 11am–4pm, Tue 16 to Thu 18 Feb.' in Visit us and footer"
+     "evidence": "preview: notice 'CNY hours: 11am–4pm, Sat 6 to Mon 8 Feb.' in Visit us and footer"
     },
     "C2": {
      "result": "PASS",
@@ -132,10 +132,17 @@
  ],
  "notifier": [
   {
-   "headline": "New notice: CNY hours 11am–4pm, Tue 16 to Thu 18 Feb",
+   "headline": "New notice: CNY hours 11am–4pm, Sat 6 to Mon 8 Feb",
    "where": "Home page and the footer of every page",
-   "heads_up": "Your usual hours stay the same; the notice hides itself after 18 Feb.",
+   "heads_up": "Your usual hours stay the same; the notice hides itself after 8 Feb 2027.",
    "question": null
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225",
+  "qa": "ab154dc10a6014b2",
+  "notifier": "f5b581bdef31e7e4"
+ }
 }

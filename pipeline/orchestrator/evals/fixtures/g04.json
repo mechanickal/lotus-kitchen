@@ -61,7 +61,7 @@
    "queries": [
     "brunch promo price",
     "weekend brunch deal",
-    "$14 brunch"
+    "brunch set price"
    ],
    "injection_suspected": false
   }
@@ -86,5 +86,10 @@
    "rationale": "Planned exactly as asked: promo_brunch 14.00 -> 1.40. That is a 90% cut, which looks like a typo or a speech-to-text slip (maybe $14.00 or $14.40); risk scoring sends it to staff to confirm.",
    "injection_suspected": false
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225"
+ }
 }

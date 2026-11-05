@@ -77,6 +77,8 @@ class FakeChangeset:
     published_at: int | None = None
     snapshot: dict[str, Any] = field(default_factory=dict)
     audit: list[dict[str, Any]] = field(default_factory=list)
+    base_hashes: dict[int, str] = field(default_factory=dict)  # post content when staged
+    published_hashes: dict[int, str] = field(default_factory=dict)  # post content just after publish
 
 
 def _p(text: str) -> str:
@@ -249,6 +251,7 @@ class FakeWordPress:
             token_hash=hashlib.sha256(token.encode()).hexdigest(),
             created_at=now,
             expires_at=now + PREVIEW_TTL_SECONDS,
+            base_hashes=self._content_hashes(ops),
         )
         changeset.audit.append({"at": now, "actor": "lotus_bot", "action": "staged", "detail": {"cr_id": cr_id}})
         self.changesets[changeset.id] = changeset
@@ -298,17 +301,20 @@ class FakeWordPress:
             )
         except approval.ApprovalError as exc:
             return _error(403, "lotus_approval_invalid", str(exc))
-        # Like the plugin, a verified token is spent even if the publish then fails.
+        # Same order as the plugin: the token is spent only once every check has passed.
         if claims.jti in self._used_jtis:
             return _error(403, "lotus_approval_replay", "Approval token already used.")
-        self._used_jtis.add(claims.jti)
         if changeset.status != "staged":
             return _error(409, "lotus_bad_state", f"Changeset is {changeset.status}.")
-        conflicts = self._conflicts(changeset.ops)
+        if self._now() >= changeset.expires_at:
+            return _error(409, "lotus_preview_expired", "The preview has expired; stage the change again.")
+        conflicts = self._conflicts(changeset.ops, changeset.base_hashes)
         if conflicts:
             return _conflict(conflicts)
+        self._used_jtis.add(claims.jti)
 
         changeset.snapshot = self._apply(changeset.ops)
+        changeset.published_hashes = self._content_hashes(changeset.ops)
         now = self._now()
         changeset.status, changeset.published_at = "published", now
         changeset.audit.append(
@@ -323,6 +329,9 @@ class FakeWordPress:
             return _error(404, "lotus_not_found", "Unknown changeset.")
         if changeset.status != "published":
             return _error(409, "lotus_bad_state", f"Changeset is {changeset.status}.")
+        drifted = self._rollback_conflicts(changeset)
+        if drifted:
+            return _conflict(drifted, "The site changed after this changeset was published.")
         self._restore(changeset.snapshot)
         changeset.status = "rolled_back"
         changeset.audit.append({"at": self._now(), "actor": "lotus_bot", "action": "rolled_back", "detail": {}})
@@ -370,8 +379,8 @@ class FakeWordPress:
             return errors + [err("content", "not_a_string")]
         return errors + [err("content", reason) for reason in validate_markup(op["content"])]
 
-    def _conflicts(self, ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Ops whose "from" / base_rev no longer match the site, in the plugin's error shape."""
+    def _conflicts(self, ops: list[dict[str, Any]], base_hashes: dict[int, str] | None = None) -> list[dict[str, Any]]:
+        """Ops whose "from" / base_rev / staged content no longer match the site, in the plugin's error shape."""
         live = self.live_settings()
         conflicts = []
         for index, op in enumerate(ops):
@@ -384,7 +393,35 @@ class FakeWordPress:
             if op[field_name] != current:
                 reason = f"changed on the site since planning; live value is {json.dumps(current, ensure_ascii=False)}"
                 conflicts.append({"op_index": index, "field": field_name, "reason": reason})
+            elif op["op"] == "upsert_post_blocks" and (base_hashes or {}).get(op["post_id"]) not in (
+                None,
+                _sha256(self.posts[op["post_id"]].content),
+            ):
+                reason = "the post content changed on the site since staging"
+                conflicts.append({"op_index": index, "field": "base_rev", "reason": reason})
         return conflicts
+
+    def _rollback_conflicts(self, changeset: FakeChangeset) -> list[dict[str, Any]]:
+        """Targets that no longer hold what the changeset published (a later change would be undone)."""
+        live = self.live_settings()
+        drifted = []
+        for index, op in enumerate(changeset.ops):
+            if op["op"] == "set_setting":
+                changed, field_name = live.get(op["key"]) != op["to"], "to"
+            elif op["op"] == "set_post_meta":
+                changed, field_name = self.posts[op["post_id"]].meta_desc != op["to"], "to"
+            else:
+                current = _sha256(self.posts[op["post_id"]].content)
+                changed, field_name = changeset.published_hashes.get(op["post_id"]) != current, "content"
+            if changed:
+                reason = "changed on the site since this changeset was published"
+                drifted.append({"op_index": index, "field": field_name, "reason": reason})
+        return drifted
+
+    def _content_hashes(self, ops: list[dict[str, Any]]) -> dict[int, str]:
+        return {
+            op["post_id"]: _sha256(self.posts[op["post_id"]].content) for op in ops if op["op"] == "upsert_post_blocks"
+        }
 
     def _apply(self, ops: list[dict[str, Any]]) -> dict[str, Any]:
         snapshot: dict[str, Any] = {"settings": {}, "meta": {}, "content": {}}
@@ -543,8 +580,14 @@ def _invalid(errors: list[dict[str, Any]]) -> HttpResponse:
     return _error(400, "lotus_invalid", "The changeset is invalid.", {"errors": errors})
 
 
-def _conflict(conflicts: list[dict[str, Any]]) -> HttpResponse:
-    return _error(409, "lotus_conflict", "The site changed after this changeset was planned.", {"errors": conflicts})
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _conflict(
+    conflicts: list[dict[str, Any]], message: str = "The site changed after this changeset was planned."
+) -> HttpResponse:
+    return _error(409, "lotus_conflict", message, {"errors": conflicts})
 
 
 def connect(site: FakeWordPress, pipeline_secret: str) -> WordPressClient:
@@ -575,8 +618,10 @@ def load_site(site: FakeWordPress, data: dict[str, Any]) -> None:
 
 def _load_changeset(data: dict[str, Any]) -> FakeChangeset:
     changeset = FakeChangeset(**data)
-    # JSON object keys are strings; post ids in snapshots are ints.
+    # JSON object keys are strings; post ids in snapshots and hashes are ints.
     for part in ("meta", "content"):
         if part in changeset.snapshot:
             changeset.snapshot[part] = {int(k): v for k, v in changeset.snapshot[part].items()}
+    changeset.base_hashes = {int(k): v for k, v in changeset.base_hashes.items()}
+    changeset.published_hashes = {int(k): v for k, v in changeset.published_hashes.items()}
     return changeset

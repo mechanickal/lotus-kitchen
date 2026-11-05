@@ -1,6 +1,7 @@
 """Agent-level behaviour that does not need the whole pipeline: voting, prompts, notifier slots."""
 
 import json
+from datetime import date
 
 import pytest
 
@@ -146,7 +147,18 @@ def test_notifier_reads_back_prices_and_times(catalog):
         },
         {"op": "set_setting", "key": "closure_until", "from": "", "to": "2026-11-08"},
     ]
-    assert read_back_values(ops, catalog) == ["$10", "$12.50", "11:30am", "2:30pm"]
+    assert read_back_values(ops, catalog, date(2026, 11, 5)) == ["$10", "$12.50", "11:30am", "2:30pm", "8 Nov"]
+    next_year = {"op": "set_setting", "key": "closure_until", "from": "", "to": "2027-02-08"}
+    assert read_back_values([next_year], catalog, date(2026, 11, 5)) == ["8 Feb 2027"]
+
+
+def test_read_back_matches_whole_tokens_only():
+    # "$120" or "$1.20" must not count as reading back "$12" (README 1.2 #9: twelve vs twenty).
+    assert slot_errors({"headline": "Lunch promo $10 → $120"}, ["$10", "$12"]) == [
+        "read back '$12' exactly as it will appear on the site"
+    ]
+    assert slot_errors({"headline": "Lunch promo $10 → $12."}, ["$10", "$12"]) == []
+    assert slot_errors({"headline": "Closed until 18 Feb"}, ["18 Feb 2027"]) != []
 
 
 def test_notifier_slot_rules():
@@ -165,11 +177,73 @@ def test_notifier_slot_rules():
     assert "at most 12 words" in joined and "no links" in joined and "jargon" in joined and "'$12'" in joined
 
 
-def test_links_are_rendered_by_code_not_the_model():
+def test_links_and_the_change_list_are_rendered_by_code_not_the_model():
     text = render_founder_message(
-        NotifierSlots(headline="H", where="W", heads_up="U"), preview_url="P", approve_url="A", change_url="C"
+        NotifierSlots(headline="H", where="W", heads_up="U"),
+        changes=["Lunch price: $10 → $12"],
+        preview_url="P",
+        approve_url="A",
+        change_url="C",
     )
-    assert text == "H\nWhere: W\nU\nPreview: P\n[ Approve ] A\n[ Change something ] C"
+    assert text == (
+        "H\nWhere: W\nU\nApproving publishes exactly these changes:\n- Lunch price: $10 → $12\n"
+        "Preview: P\n[ Approve ] A\n[ Change something ] C"
+    )
+
+
+def test_descriptive_entities_vote_on_their_numbers_and_times():
+    paraphrases = ["11:30am to 2:30pm", "11:30am–2:30pm", "Mon–Fri, 11:30am–2:30pm. Main plus drink."]
+    result = vote([_sample("update_promo_note", promo="lunch", note=note) for note in paraphrases])
+    assert result.requests[0].missing == [] and result.disagreements == []
+    # Different times are a real disagreement (+40), but every sample gave a note, so nothing is "missing".
+    differing = ["11:30am to 2:30pm", "12:30pm–2:30pm", "1:30pm–2:30pm"]
+    result = vote([_sample("update_promo_note", promo="lunch", note=note) for note in differing])
+    assert result.requests[0].missing == [] and result.disagreements == ["note"]
+
+
+def test_few_shot_text_is_never_read_as_template_syntax():
+    template = "{{#few_shots}}[{{input}}]{{/few_shots}} {{name}}"
+    context = {"few_shots": [{"input": "price is {{secret}}"}, {"input": "{{unknown}}"}], "name": "x", "secret": "S"}
+    assert render(template, context) == "[price is {{secret}}][{{unknown}}] x"
+
+
+def test_episodic_seed_is_valid_and_disjoint_from_the_golden_set():
+    from lotus_pipeline.evals.runner import load_golden
+    from lotus_pipeline.retrieval import EpisodicMemory, Example
+
+    memory = EpisodicMemory.from_seed()  # every example passes the intake schema and checks on load
+    golden = {case.input for case in load_golden()}
+    assert memory.examples and not golden & {example.input for example in memory.examples.values()}
+    dated = memory.examples["e03"]
+    assert dated.prompt_input().startswith("(sent Thu 05 Nov 2026) ")
+    with pytest.raises(ValueError, match="not a valid intake answer"):
+        memory.add(
+            Example(
+                "bad",
+                "we moved",
+                {
+                    "requests": [
+                        {
+                            "intent": "update_address",
+                            "entities": {},
+                            "quotes": [],
+                            "missing": [],
+                            "clarifying_question": None,
+                        }
+                    ],
+                    "injection_suspected": False,
+                },
+            )
+        )
+
+
+def test_qa_verdict_must_follow_its_own_rubric():
+    from lotus_pipeline.agents.qa import verdict_errors
+
+    criteria = {f"C{i}": {"result": "PASS", "evidence": "-"} for i in range(1, 7)}
+    criteria["C2"] = {"result": "FAIL", "evidence": "footer changed"}
+    verdict = {"criteria": criteria, "overall": "PASS", "fix_hint": None, "injection_suspected": False}
+    assert verdict_errors(verdict) == ["overall must be FAIL: it is PASS only if every criterion passes"]
 
 
 def test_fixture_files_are_labelled():

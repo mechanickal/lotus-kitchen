@@ -1,6 +1,12 @@
 <?php
 /**
- * One staged / published / rolled-back changeset, as loaded from its lotus_changeset post.
+ * One changeset, as loaded from its lotus_changeset post.
+ *
+ *   staged -> publishing -> published -> rolled_back
+ *                       \-> failed (apply failed; the snapshot was put back)
+ *
+ * "publishing" is written before anything is applied, so a request that dies mid-apply leaves
+ * a record that rollback can still restore from.
  */
 
 namespace Lotus\Pipeline;
@@ -10,9 +16,15 @@ defined('ABSPATH') || exit;
 final class Changeset
 {
     public const STAGED = 'staged';
+    public const PUBLISHING = 'publishing';
     public const PUBLISHED = 'published';
+    public const FAILED = 'failed';
     public const ROLLED_BACK = 'rolled_back';
 
+    /**
+     * @param array<int, string> $base_hashes      post_id => sha256 of the post content when staged
+     * @param array<int, string> $published_hashes post_id => sha256 of the post content just after publish
+     */
     public function __construct(
         public int $post_id,
         public string $id,
@@ -24,6 +36,8 @@ final class Changeset
         public ?int $published_at,
         public int $preview_expires_at,
         public array $snapshot,
+        public array $base_hashes,
+        public array $published_hashes,
     ) {
     }
 

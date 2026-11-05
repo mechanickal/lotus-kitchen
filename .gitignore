@@ -1,0 +1,6 @@
+# Python caches and local virtualenvs anywhere in the repo (pipeline/ tests, ruff, pytest, `python3 -m venv .venv`).
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/

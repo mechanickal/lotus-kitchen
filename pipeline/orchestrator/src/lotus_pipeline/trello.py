@@ -5,6 +5,12 @@ state change to a card; a staff member moving a card comes back as a webhook,
 which is accepted only if its HMAC verifies, the acting member is on the staff
 list, and the implied transition is legal from the current state. Card text
 is never read, so nothing typed on the board can reach a prompt.
+
+Trello signs a delivery but puts no timestamp or nonce in the signature, so a
+captured delivery would verify again later. Each action id is therefore
+processed once, actions older than a few minutes are refused, and the command
+carries the action's time so the pipeline can refuse an approval given before
+the plan now under review existed.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import json
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Protocol
 
 from .state import CommandRejected, Record, State, can_transition
@@ -41,6 +48,8 @@ STAFF_MOVES: dict[tuple[str, str], str] = {
     ("Agency Review", "Closed"): "cancel",
 }
 COMMAND_TARGET = {"approve": State.STAGED, "cancel": State.CANCELLED, "replan": State.PLANNED}
+# Trello retries a failed delivery a few times within minutes; anything older is a replay.
+MAX_ACTION_AGE_SECONDS = 15 * 60
 
 
 def verify_trello_webhook(body: bytes, callback_url: str, secret: str, header: str) -> bool:
@@ -108,21 +117,43 @@ class StaffCommand:
     cr_id: str
     action: str
     member_id: str
+    issued_at: int  # when the staff member acted (Trello action date, unix seconds)
 
 
 class StaffCommandChannel:
-    """Turns a verified Trello webhook into a staff command, or rejects it."""
+    """Turns a verified Trello webhook into a staff command, or rejects it.
 
-    def __init__(self, *, secret: str, callback_url: str, staff_member_ids: set[str], card_to_cr: dict[str, str]):
+    `claim_action(action_id, now)` must record the id durably and return False if it was
+    recorded before (Store.claim_webhook_action does).
+    """
+
+    def __init__(
+        self,
+        *,
+        secret: str,
+        callback_url: str,
+        staff_member_ids: set[str],
+        card_to_cr: dict[str, str],
+        claim_action: Callable[[str, int], bool],
+        now: Callable[[], int],
+    ):
         self._secret = secret
         self._callback_url = callback_url
         self._staff = staff_member_ids
         self._card_to_cr = card_to_cr
+        self._claim_action = claim_action
+        self._now = now
 
     def parse(self, body: bytes, signature_header: str, state_of: Callable[[str], State]) -> StaffCommand:
         if not verify_trello_webhook(body, self._callback_url, self._secret, signature_header):
             raise CommandRejected("bad webhook signature")
         action = json.loads(body).get("action", {})
+        action_id, issued_at = action.get("id"), _unix(action.get("date"))
+        if not isinstance(action_id, str) or not action_id or issued_at is None:
+            raise CommandRejected("webhook action has no id or date")
+        now = self._now()
+        if now - issued_at > MAX_ACTION_AGE_SECONDS:
+            raise CommandRejected("webhook action is too old (a replayed delivery?)")
         member_id = action.get("idMemberCreator", "")
         if member_id not in self._staff:
             raise CommandRejected(f"member {member_id!r} is not on the staff list")
@@ -137,4 +168,16 @@ class StaffCommandChannel:
         current = state_of(cr_id)
         if not can_transition(current, COMMAND_TARGET[command]):
             raise CommandRejected(f"{command} is not allowed from {current.value}")
-        return StaffCommand(cr_id=cr_id, action=command, member_id=member_id)
+        if not self._claim_action(action_id, now):
+            raise CommandRejected(f"webhook action {action_id} was already processed")
+        return StaffCommand(cr_id=cr_id, action=command, member_id=member_id, issued_at=issued_at)
+
+
+def _unix(value: Any) -> int | None:
+    """Trello action dates look like "2026-11-05T02:00:00.000Z"."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None

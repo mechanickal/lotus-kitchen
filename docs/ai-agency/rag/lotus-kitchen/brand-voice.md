@@ -26,10 +26,12 @@ Weekday lunch promo (main plus drink) and weekend brunch with shared plates.
 
 ## Formatting
 - Post titles: Title Case, ≤ 8 words. Example: "Autumn Lunch Is Back".
-- Prices: use `[lotus_promo type="lunch|brunch"]` for promo prices so they stay
-  in sync; other prices as "$12" (whole dollars) or "$12.50".
+- Prices in post and page content: use `[lotus_promo type="lunch|brunch"]` for
+  promo prices so they stay in sync; other prices as "$12" (whole dollars) or "$12.50".
 - Dates: "Sun 8 Nov". Times: "11am–2pm" (en dash, no spaces).
-- Meta descriptions: 140–155 characters, include "Lotus Kitchen" and one dish or promo.
+- Meta descriptions: plain text, 140–155 characters, include "Lotus Kitchen" and one
+  dish or promo. No shortcodes (meta tags print them literally) and no promo prices,
+  which would go stale when the price setting changes.
 - CTA verbs: "Book a table", "See the lunch menu", "Join us for brunch".
 
 ## Design tokens (from style.css :root)

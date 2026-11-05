@@ -7,6 +7,8 @@
  * through WordPress, so pretty permalinks and /wp-json/ work without Apache or nginx.
  */
 
+PHP_SAPI === 'cli-server' || exit(1); // only ever a php -S router
+
 $lotus_root = rtrim($_SERVER['DOCUMENT_ROOT'], '/');
 $lotus_path = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
 

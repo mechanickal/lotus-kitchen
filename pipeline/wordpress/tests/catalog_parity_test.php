@@ -8,6 +8,8 @@
 
 use Lotus\Pipeline\Catalog;
 
+PHP_SAPI === 'cli' || exit(1); // a theme deployed from a clone would otherwise serve this over HTTP
+
 define('ABSPATH', __DIR__ . '/'); // plugin files refuse to load without it; Catalog needs nothing else
 require dirname(__DIR__) . '/lotus-pipeline/includes/Catalog.php';
 

@@ -68,7 +68,6 @@ def test_g01_full_lifecycle_on_real_wordpress(secrets_):
         tenant=Tenant(site_url=URL, prior_request_count=10),
         secrets_=secrets_,
         clock=SystemClock(),
-        exclude_example="g01",
     )
     [record] = pipeline.submit("change the lunch promo price to $12")
     assert record.state is State.FOUNDER_PREVIEW, record.escalation

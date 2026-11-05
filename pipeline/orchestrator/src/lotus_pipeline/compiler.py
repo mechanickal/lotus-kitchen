@@ -1,9 +1,15 @@
 """Plan -> lotus/v1 changeset. Deterministic, no LLM.
 
 The planner's ops are a proposal. This module checks them against the closed
-op vocabulary, the settings catalog and the context agent's evidence, then
-builds contract ops whose "from"/base_rev come from a fresh live read (RAG
-finds, live data decides) and hashes them exactly as WordPress will.
+op vocabulary, the settings catalog, the request's intent and the context
+agent's evidence, then builds contract ops whose "from" values come from a
+fresh live read (RAG finds, live data decides) and hashes them exactly as
+WordPress will. The pipeline checks that the live read still matches what the
+plan was built on before it compiles (see Pipeline._stage).
+
+upsert_post_blocks replaces a whole post, and the planner only ever sees a
+short plain-text excerpt of it, so the orchestrator never stages one: such a
+plan is held for the agency team until a block-scoped op exists.
 """
 
 from __future__ import annotations
@@ -11,12 +17,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .blocks import BlockError, serialize_blocks, validate_markup
+from .blocks import BlockError, serialize_blocks
 from .canonical import CanonicalError, changeset_sha256
 from .catalog import Catalog, is_plain_text, survives_sanitize_text_field
-from .models import Plan, PlanOp, Targets
+from .intents import PLAN_SCOPE
+from .models import ChangeRequest, Plan, PlanOp, Targets
 
-V1_OPS = ("set_setting", "set_post_meta", "upsert_post_blocks")
+STAGEABLE_OPS = ("set_setting", "set_post_meta")
 OP_TIER = {
     "set_setting": 0,
     "set_post_meta": 1,
@@ -47,7 +54,7 @@ class CompileError(ValueError):
 
 
 class NeedsHuman(CompileError):
-    """The plan is legitimate but lotus/v1 v1 cannot stage it (Tier 2, or a Tier 1 op not in v1)."""
+    """The plan is legitimate but the orchestrator cannot stage it (Tier 2, or a Tier 1 op it does not stage)."""
 
 
 @dataclass(frozen=True)
@@ -72,11 +79,13 @@ def plan_tier(plan: Plan) -> int:
     return max(OP_TIER[op.op] for op in plan.ops)
 
 
-def validate_plan(plan: Plan, catalog: Catalog, targets: Targets) -> list[str]:
+def validate_plan(plan: Plan, catalog: Catalog, targets: Targets, request: ChangeRequest) -> list[str]:
     """Semantic checks on a schema-valid plan. Messages go back to the planner for repair."""
     issues: list[str] = []
     for index, op in enumerate(plan.ops):
         issues.extend(str(issue) for issue in _op_issues(index, op, catalog, targets))
+        issues.extend(str(issue) for issue in _scope_issues(index, op, request))
+    issues.extend(str(issue) for issue in _closure_issues(plan))
     needed = plan_tier(plan) if plan.ops else 0
     if plan.tier != needed:
         issues.append(f"tier: plan says {plan.tier} but its ops need tier {needed}")
@@ -85,9 +94,9 @@ def validate_plan(plan: Plan, catalog: Catalog, targets: Targets) -> list[str]:
 
 def compile_plan(plan: Plan, catalog: Catalog, live_settings: dict[str, str], posts: PostReader) -> CompiledChangeset:
     unsupported = [
-        CompileIssue(index, "op", f"{op.op} cannot be staged through lotus/v1 v1")
+        CompileIssue(index, "op", f"{op.op} is not staged by the orchestrator; the agency team makes this change")
         for index, op in enumerate(plan.ops)
-        if op.op not in V1_OPS
+        if op.op not in STAGEABLE_OPS
     ]
     if unsupported:
         raise NeedsHuman(unsupported)
@@ -131,24 +140,37 @@ def _compile_op(
             return None
         return {"op": "set_setting", "key": op.key, "from": live[op.key], "to": op.to}
 
-    if op.op == "set_post_meta":
-        problems = _meta_issues(index, op)
-        if problems:
-            raise CompileError(problems)
-        current = posts.post_state(op.post_id).meta_desc
-        if current == op.to:
-            return None
-        return {"op": "set_post_meta", "post_id": op.post_id, "key": META_KEY, "from": current, "to": op.to}
+    problems = _meta_issues(index, op)
+    if problems:
+        raise CompileError(problems)
+    current = posts.post_state(op.post_id).meta_desc
+    if current == op.to:
+        return None
+    return {"op": "set_post_meta", "post_id": op.post_id, "key": META_KEY, "from": current, "to": op.to}
 
-    try:
-        content = serialize_blocks(op.blocks or [])
-    except BlockError as exc:
-        raise CompileError([CompileIssue(index, "blocks", str(exc))]) from exc
-    reasons = validate_markup(content)
-    if reasons:
-        raise CompileError([CompileIssue(index, "blocks", reason) for reason in reasons])
-    base_rev = posts.post_state(op.post_id).latest_revision
-    return {"op": "upsert_post_blocks", "post_id": op.post_id, "base_rev": base_rev, "content": content}
+
+def _scope_issues(index: int, op: PlanOp, request: ChangeRequest) -> list[CompileIssue]:
+    """An op the request did not ask for (another setting, or another kind of change) is refused."""
+    scope = PLAN_SCOPE[request.intent]
+    if op.op == "escalate":
+        return []
+    if op.op not in scope.ops:
+        return [CompileIssue(index, "op", f"{op.op} is not part of a {request.intent} request")]
+    if op.op == "set_setting" and op.key not in scope.settings:
+        return [CompileIssue(index, "key", f"{op.key} is not part of a {request.intent} request")]
+    return []
+
+
+def _closure_issues(plan: Plan) -> list[CompileIssue]:
+    """A new closure notice must say its last day ("" for none): a date left from an older notice would hide it."""
+    keys = {op.key for op in plan.ops if op.op == "set_setting"}
+    return [
+        CompileIssue(
+            index, "ops", 'a new closure notice needs a closure_until op in the same plan ("" for no end date)'
+        )
+        for index, op in enumerate(plan.ops)
+        if op.op == "set_setting" and op.key == "closure" and (op.to or "").strip() and "closure_until" not in keys
+    ]
 
 
 def _meta_issues(index: int, op: PlanOp) -> list[CompileIssue]:
@@ -174,7 +196,10 @@ def _op_issues(index: int, op: PlanOp, catalog: Catalog, targets: Targets) -> li
         if not catalog.live(op.key or ""):
             return issues + [CompileIssue(index, "key", f"{op.key!r} is not a live catalog setting")]
         issues += [CompileIssue(index, "to", reason) for reason in catalog.validate(op.key, op.to)]
-        if f"settings:{op.key}" not in op.evidence:
+        # Cite-or-abstain: the setting must be one retrieval found, not just one the planner names.
+        if op.key not in {target.key for target in targets.settings}:
+            issues.append(CompileIssue(index, "key", f"{op.key} was not found by the context agent"))
+        elif f"settings:{op.key}" not in op.evidence:
             issues.append(CompileIssue(index, "evidence", f"must cite settings:{op.key}"))
     elif op.op in ("set_post_meta", "upsert_post_blocks", "set_featured_image"):
         if op.post_id not in targets.content_ids():

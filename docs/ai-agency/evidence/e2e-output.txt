@@ -10,16 +10,16 @@ PASS  dev seed matches the orchestrator's fake site (ids, slugs, titles, meta)  
 PASS  g01 "change the lunch promo price to $12": intake -> plan -> stage -> QA -> FounderPreview  [risk 0]
 PASS  compiled op: set_setting promo_lunch 10.00 -> 12.00
 PASS  WordPress hashed the changeset exactly like the orchestrator  [f9fa3bcb5aa7f7d8]
-PASS  deterministic QA checks passed on the real preview  [D1_preview_reachable, D2_preview_private, D3_change_visible_in_preview, D4_live_site_unchanged]
+PASS  deterministic QA checks passed on the real preview  [D1_preview_reachable, D2_preview_private, D3_change_visible_in_preview, D4_live_site_unchanged, D5_only_planned_text_changed]
 PASS  live home page shows $10
-PASS  preview URL shows $12  [http://127.0.0.1:8882/?lotus_preview=<token>]
+PASS  preview URL shows $12  [http://127.0.0.1:8886/?lotus_preview=<token>]
 PASS  preview is private: X-Robots-Tag noindex, Cache-Control no-store
 PASS  [lotus_promo] on /lunch-menu/ also previews $12
 PASS  screenshots of live vs preview at 1280 px and 390 px (2x)  [g01-live-desktop.png, g01-live-mobile.png, g01-preview-desktop.png, g01-preview-mobile.png]
 PASS  live home page still shows $10 during the preview
 PASS  founder approves: hash-bound publish, smoke test passes, state Live  [Live]
 PASS  live home page now shows $12
-PASS  GET /changesets/{id} reports published  [cs_7010f28c5c46]
+PASS  GET /changesets/{id} reports published  [cs_d71aea89f727]
 PASS  the preview link closes once published
 PASS  founder undo: RolledBack
 PASS  live home page shows $10 again, promo_lunch is 10.00
@@ -43,9 +43,9 @@ PASS  closure_until=(empty): notice shown on 2026-11-05 (site timezone)
 PASS  g12 "refresh the SEO descriptions on all the menu pages for our autumn campaign": intake -> plan -> stage -> QA -> FounderPreview  [risk 30]
 PASS  Tier 1 plan: one set_post_meta per menu page (7, 8, 9)
 PASS  risk 30 = tier_1 (+20) + schema_repair (+10): founder preview  [30: tier_1, schema_repair]
-PASS  post 7: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8882/lunch-menu/]
-PASS  post 8: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8882/weekend-brunch/]
-PASS  post 9: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8882/desserts/]
+PASS  post 7: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8886/lunch-menu/]
+PASS  post 8: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8886/weekend-brunch/]
+PASS  post 9: preview has the new meta description, live keeps the old one  [http://127.0.0.1:8886/desserts/]
 PASS  founder approves: hash-bound publish, smoke test passes, state Live  [Live]
 PASS  post 7: new meta description is live
 PASS  post 8: new meta description is live

@@ -7,6 +7,9 @@
  *   GET  /changesets/{id}             changeset record
  *   POST /changesets/{id}/publish     apply, with a founder approval JWT bound to the SHA-256
  *   POST /changesets/{id}/rollback    restore the pre-publish snapshot
+ *
+ * The changeset id is read from the signed route only (get_url_params()), never from
+ * WordPress's merged parameters, where an unsigned ?id= would take precedence.
  */
 
 namespace Lotus\Pipeline;
@@ -15,6 +18,7 @@ use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
+use Throwable;
 
 defined('ABSPATH') || exit;
 
@@ -23,7 +27,8 @@ final class RestController
     public const REST_NAMESPACE = 'lotus/v1';
     private const ID_PATTERN = '(?P<id>cs_[0-9a-f]{12})';
     private const MAX_CR_ID_LENGTH = 128;
-    private const LOCK = 'publish';
+    private const RETRY_AFTER_SECONDS = 5;
+    public const LOCK = 'publish';
 
     public static function register_routes(): void
     {
@@ -66,7 +71,7 @@ final class RestController
         }
 
         $sha256 = CanonicalJson::sha256($body['ops']);
-        $created = Changesets::create($body['cr_id'], $body['ops'], $sha256);
+        $created = Changesets::create($body['cr_id'], $body['ops'], $sha256, Ops::content_hashes($body['ops']));
         if (is_wp_error($created)) {
             return $created;
         }
@@ -85,13 +90,13 @@ final class RestController
 
     public static function get_changeset(WP_REST_Request $request): WP_REST_Response|WP_Error
     {
-        $changeset = Changesets::find($request['id']);
+        $changeset = Changesets::find(self::changeset_id($request));
         return $changeset ? new WP_REST_Response($changeset->to_response()) : self::not_found();
     }
 
     public static function publish_changeset(WP_REST_Request $request): WP_REST_Response|WP_Error
     {
-        $changeset = Changesets::find($request['id']);
+        $changeset = Changesets::find(self::changeset_id($request));
         if ($changeset === null) {
             return self::not_found();
         }
@@ -103,41 +108,77 @@ final class RestController
 
         return self::locked(static function () use ($changeset, $approval) {
             $changeset = Changesets::refresh($changeset);
+            $actor = Audit::founder($approval['sub']);
+            if (Approval::already_used($approval)) {
+                return Approval::replayed();
+            }
             if ($changeset->status !== Changeset::STAGED) {
                 return self::bad_state($changeset, 'publish');
             }
-            $conflicts = Ops::conflicts($changeset->ops);
+            if (time() >= $changeset->preview_expires_at) {
+                return new WP_Error('lotus_preview_expired', 'The preview has expired; stage the change again so the founder approves what they can see.', ['status' => 409]);
+            }
+            $conflicts = Ops::conflicts($changeset->ops, $changeset->base_hashes);
             if ($conflicts !== []) {
-                Audit::append($changeset, Audit::founder($approval['sub']), 'publish_conflict', ['conflicts' => $conflicts]);
+                Audit::append($changeset, $actor, 'publish_conflict', ['conflicts' => $conflicts]);
                 return self::conflict($conflicts);
             }
+            // Every check passed: only now is the single-use approval spent.
+            $replayed = Approval::claim($approval);
+            if ($replayed !== null) {
+                return $replayed;
+            }
 
-            $snapshot = Ops::snapshot($changeset->ops);
-            $applied = Ops::apply($changeset->ops);
+            $changeset = Changesets::mark_publishing($changeset, Ops::snapshot($changeset->ops));
+            Audit::append($changeset, $actor, 'publishing', ['jti' => $approval['jti'], 'sha256' => $changeset->sha256]);
+            PublishRecovery::arm($changeset);
+            try {
+                $applied = Ops::apply($changeset->ops);
+            } catch (Throwable $error) {
+                $applied = new WP_Error('lotus_apply_failed', $error->getMessage());
+            }
             if (is_wp_error($applied)) {
-                $undone = !is_wp_error(Ops::restore($snapshot));
-                Audit::append($changeset, Audit::founder($approval['sub']), 'publish_failed', ['error' => $applied->get_error_message(), 'undone' => $undone]);
-                $message = $undone ? 'Publishing failed and was undone.' : 'Publishing failed and could not be fully undone; see the audit trail.';
+                PublishRecovery::disarm();
+                $undone = !is_wp_error(Ops::restore($changeset->snapshot));
+                $changeset = Changesets::mark_failed($changeset);
+                Audit::append($changeset, $actor, 'publish_failed', ['error' => $applied->get_error_message(), 'undone' => $undone]);
+                CachePurge::after_change($changeset);
+                $message = $undone ? 'Publishing failed and was undone.' : 'Publishing failed and could not be fully undone; roll it back or see the audit trail.';
                 return new WP_Error('lotus_apply_failed', $message, ['status' => 500]);
             }
 
-            $changeset = Changesets::mark_published($changeset, $snapshot);
-            Audit::append($changeset, Audit::founder($approval['sub']), 'published', ['jti' => $approval['jti'], 'sha256' => $changeset->sha256]);
+            $changeset = Changesets::mark_published($changeset, Ops::content_hashes($changeset->ops));
+            PublishRecovery::disarm();
+            Audit::append($changeset, $actor, 'published', ['jti' => $approval['jti'], 'sha256' => $changeset->sha256]);
+            CachePurge::after_change($changeset);
             return new WP_REST_Response(['id' => $changeset->id, 'status' => $changeset->status, 'applied_at' => $changeset->published_at]);
         });
     }
 
+    /**
+     * Restores the pre-publish snapshot. A published changeset is only rolled back while every
+     * target still holds what it published; a publish that failed or died mid-apply
+     * ("failed" / "publishing") can always be restored, which is how staff recover it.
+     */
     public static function rollback_changeset(WP_REST_Request $request): WP_REST_Response|WP_Error
     {
-        $changeset = Changesets::find($request['id']);
+        $changeset = Changesets::find(self::changeset_id($request));
         if ($changeset === null) {
             return self::not_found();
         }
 
         return self::locked(static function () use ($changeset) {
             $changeset = Changesets::refresh($changeset);
-            if ($changeset->status !== Changeset::PUBLISHED) {
+            $recovering = in_array($changeset->status, [Changeset::PUBLISHING, Changeset::FAILED], true);
+            if ($changeset->status !== Changeset::PUBLISHED && !$recovering) {
                 return self::bad_state($changeset, 'roll back');
+            }
+            if (!$recovering) {
+                $conflicts = Ops::rollback_conflicts($changeset->ops, $changeset->published_hashes);
+                if ($conflicts !== []) {
+                    Audit::append($changeset, Audit::BOT_ACTOR, 'rollback_conflict', ['conflicts' => $conflicts]);
+                    return self::conflict($conflicts, 'The site changed after this changeset was published; rolling it back would undo that change.');
+                }
             }
             $restored = Ops::restore($changeset->snapshot);
             if (is_wp_error($restored)) {
@@ -146,6 +187,7 @@ final class RestController
             }
             $changeset = Changesets::mark_rolled_back($changeset);
             Audit::append($changeset, Audit::BOT_ACTOR, 'rolled_back');
+            CachePurge::after_change($changeset);
             return new WP_REST_Response(['id' => $changeset->id, 'status' => $changeset->status]);
         });
     }
@@ -177,7 +219,9 @@ final class RestController
     private static function locked(callable $callback): WP_REST_Response|WP_Error
     {
         if (!Mutex::wait(self::LOCK)) {
-            return new WP_Error('lotus_busy', 'Another publish or rollback is in progress; retry shortly.', ['status' => 503]);
+            $busy = rest_convert_error_to_response(new WP_Error('lotus_busy', 'Another publish or rollback is in progress; retry shortly.', ['status' => 503]));
+            $busy->header('Retry-After', (string) self::RETRY_AFTER_SECONDS);
+            return $busy;
         }
         try {
             Settings::reload();
@@ -187,9 +231,15 @@ final class RestController
         }
     }
 
-    private static function conflict(array $conflicts): WP_Error
+    private static function conflict(array $conflicts, string $message = 'The site changed after this changeset was planned.'): WP_Error
     {
-        return new WP_Error('lotus_conflict', 'The site changed after this changeset was planned.', ['status' => 409, 'errors' => $conflicts]);
+        return new WP_Error('lotus_conflict', $message, ['status' => 409, 'errors' => $conflicts]);
+    }
+
+    /** The id from the signed route, never from the (unsigned) query string. */
+    private static function changeset_id(WP_REST_Request $request): string
+    {
+        return (string) ($request->get_url_params()['id'] ?? '');
     }
 
     private static function bad_state(Changeset $changeset, string $action): WP_Error

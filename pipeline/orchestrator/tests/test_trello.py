@@ -5,11 +5,12 @@ import json
 
 import pytest
 
-from lotus_pipeline.state import CommandRejected, State
+from lotus_pipeline.state import CommandRejected, State, Store
 from lotus_pipeline.trello import LIST_FOR_STATE, StaffCommandChannel, verify_trello_webhook
 
 SECRET = "trello-app-secret"
 CALLBACK = "https://orchestrator.example/trello/webhook"
+NOW = 1_793_844_000  # 2026-11-05T02:00:00Z
 
 
 def _signed(payload: dict) -> tuple[bytes, str]:
@@ -18,9 +19,18 @@ def _signed(payload: dict) -> tuple[bytes, str]:
     return body, base64.b64encode(digest).decode()
 
 
-def _move(member="staff-ana", before="Agency Review", after="In Progress", card="card-1"):
+def _move(
+    member="staff-ana",
+    before="Agency Review",
+    after="In Progress",
+    card="card-1",
+    action_id="act-1",
+    date="2026-11-05T02:00:00.000Z",
+):
     return {
         "action": {
+            "id": action_id,
+            "date": date,
             "type": "updateCard",
             "idMemberCreator": member,
             "data": {
@@ -35,7 +45,12 @@ def _move(member="staff-ana", before="Agency Review", after="In Progress", card=
 @pytest.fixture
 def channel():
     return StaffCommandChannel(
-        secret=SECRET, callback_url=CALLBACK, staff_member_ids={"staff-ana"}, card_to_cr={"card-1": "cr_1"}
+        secret=SECRET,
+        callback_url=CALLBACK,
+        staff_member_ids={"staff-ana"},
+        card_to_cr={"card-1": "cr_1"},
+        claim_action=Store().claim_webhook_action,
+        now=lambda: NOW + 60,
     )
 
 
@@ -51,7 +66,25 @@ def test_webhook_signature_is_body_plus_callback_url():
 def test_staff_move_from_agency_review_is_an_approve_command(channel):
     body, header = _signed(_move())
     command = channel.parse(body, header, lambda cr_id: State.AGENCY_REVIEW)
-    assert (command.cr_id, command.action, command.member_id) == ("cr_1", "approve", "staff-ana")
+    assert (command.cr_id, command.action, command.member_id, command.issued_at) == (
+        "cr_1",
+        "approve",
+        "staff-ana",
+        NOW,
+    )
+
+
+def test_a_delivery_is_processed_once(channel):
+    body, header = _signed(_move())
+    channel.parse(body, header, lambda cr_id: State.AGENCY_REVIEW)
+    with pytest.raises(CommandRejected, match="already processed"):
+        channel.parse(body, header, lambda cr_id: State.AGENCY_REVIEW)
+
+
+def test_an_old_delivery_is_refused(channel):
+    body, header = _signed(_move(date="2026-11-03T02:00:00.000Z"))
+    with pytest.raises(CommandRejected, match="too old"):
+        channel.parse(body, header, lambda cr_id: State.AGENCY_REVIEW)
 
 
 @pytest.mark.parametrize(

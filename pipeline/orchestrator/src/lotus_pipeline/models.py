@@ -271,12 +271,16 @@ def structured_call(
     user: str,
     schema: dict[str, Any],
     check: SemanticCheck | None = None,
+    prompt_version: str = "",
 ) -> StructuredResult:
     """Call `agent`, validate its JSON, and allow exactly one repair round."""
     messages = [{"role": "user", "content": user}]
     errors: list[str] = []
     for attempt in range(2):
-        raw = provider.complete(AgentCall(agent=agent, system=system, messages=list(messages), schema=schema))
+        call = AgentCall(
+            agent=agent, system=system, messages=list(messages), schema=schema, prompt_version=prompt_version
+        )
+        raw = provider.complete(call).text
         data, errors = _parse(raw, schema, check)
         if not errors:
             return StructuredResult(data=data, repaired=attempt > 0)

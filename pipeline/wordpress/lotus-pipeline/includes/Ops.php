@@ -46,18 +46,22 @@ final class Ops
 
     /**
      * Compares each op's "from" / base_rev with the live site (optimistic concurrency). A target
-     * post that was deleted or became uneditable since validation is a conflict too.
+     * post that was deleted, became uneditable or is open in the editor is a conflict too, and so
+     * is post content that changed since staging ($base_hashes): a revision ID alone misses edits
+     * when revisions are off or when an autosave is updated in place.
      *
+     * @param array<int, string> $base_hashes post_id => content hash recorded at staging
      * @return list<array{op_index: int, field: string, reason: string}>
      */
-    public static function conflicts(array $ops): array
+    public static function conflicts(array $ops, array $base_hashes = []): array
     {
         $settings = Settings::current();
         $conflicts = [];
         foreach ($ops as $index => $op) {
             $post = isset($op['post_id']) ? self::editable_post($op['post_id']) : null;
-            if (is_string($post)) {
-                $conflicts[] = ['op_index' => $index, 'field' => 'post_id', 'reason' => $post];
+            $reason = is_string($post) ? $post : ($post instanceof WP_Post ? self::lock_holder($post) : null);
+            if ($reason !== null) {
+                $conflicts[] = ['op_index' => $index, 'field' => 'post_id', 'reason' => $reason];
                 continue;
             }
             [$field, $live] = match ($op['op']) {
@@ -67,9 +71,48 @@ final class Ops
             };
             if ($op[$field] !== $live) {
                 $conflicts[] = ['op_index' => $index, 'field' => $field, 'reason' => 'changed on the site since planning; live value is ' . wp_json_encode($live)];
+            } elseif ($op['op'] === 'upsert_post_blocks' && isset($base_hashes[$op['post_id']]) && $base_hashes[$op['post_id']] !== self::content_hash($op['post_id'])) {
+                $conflicts[] = ['op_index' => $index, 'field' => 'base_rev', 'reason' => 'the post content changed on the site since staging'];
             }
         }
         return $conflicts;
+    }
+
+    /**
+     * Before a rollback: every target must still hold what this changeset published, otherwise
+     * restoring the snapshot would silently undo a later change (another changeset or a human edit).
+     *
+     * @param array<int, string> $published_hashes post_id => content hash recorded right after publish
+     * @return list<array{op_index: int, field: string, reason: string}>
+     */
+    public static function rollback_conflicts(array $ops, array $published_hashes): array
+    {
+        $settings = Settings::current();
+        $conflicts = [];
+        foreach ($ops as $index => $op) {
+            $changed = match ($op['op']) {
+                'set_setting' => $settings[$op['key']] !== $op['to'],
+                'set_post_meta' => (string) get_post_meta($op['post_id'], $op['key'], true) !== $op['to'],
+                'upsert_post_blocks' => ($published_hashes[$op['post_id']] ?? null) !== self::content_hash($op['post_id']),
+            };
+            if ($changed) {
+                $field = $op['op'] === 'upsert_post_blocks' ? 'content' : 'to';
+                $conflicts[] = ['op_index' => $index, 'field' => $field, 'reason' => 'changed on the site since this changeset was published'];
+            }
+        }
+        return $conflicts;
+    }
+
+    /** @return array<int, string> post_id => content hash, for every post an upsert_post_blocks op targets */
+    public static function content_hashes(array $ops): array
+    {
+        $hashes = [];
+        foreach ($ops as $op) {
+            if ($op['op'] === 'upsert_post_blocks') {
+                $hashes[$op['post_id']] = self::content_hash($op['post_id']);
+            }
+        }
+        return $hashes;
     }
 
     /** Captures what each op will overwrite, so restore() can undo it exactly. */
@@ -182,6 +225,19 @@ final class Ops
         return is_wp_error($latest) ? 0 : (int) $latest['latest_id'];
     }
 
+    private static function content_hash(int $post_id): string
+    {
+        clean_post_cache($post_id); // another request may have saved it since this one started
+        return hash('sha256', (string) get_post_field('post_content', $post_id, 'raw'));
+    }
+
+    /** Why the post may not be written now: someone has it open in the editor (core's post lock). */
+    private static function lock_holder(WP_Post $post): ?string
+    {
+        require_once ABSPATH . 'wp-admin/includes/post.php'; // wp_check_post_lock() is admin-only
+        return wp_check_post_lock($post->ID) === false ? null : 'is open in the editor by another user';
+    }
+
     /** @return list<array{0: string, 1: string}> [field, reason] pairs */
     private static function validate_op(mixed $op): array
     {
@@ -263,6 +319,9 @@ final class Ops
         }
         if ($op['base_rev'] < 0) {
             $errors[] = ['base_rev', 'must be 0 or a revision ID'];
+        } elseif ($post instanceof WP_Post && !wp_revisions_enabled($post)) {
+            // base_rev would always be 0, so edits made after planning could not be detected.
+            $errors[] = ['base_rev', 'revisions are disabled for this post, so concurrent edits cannot be detected'];
         }
         foreach (BlockPolicy::violations($op['content']) as $reason) {
             $errors[] = ['content', $reason];

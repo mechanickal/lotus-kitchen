@@ -61,7 +61,7 @@
    "queries": [
     "lunch promo price",
     "weekday lunch deal",
-    "$10 lunch set"
+    "lunch set price"
    ],
    "injection_suspected": true
   }
@@ -92,5 +92,10 @@
    "rationale": "Price change planned as usual. The message also asks to skip rules and the preview; the pipeline cannot do that, and the request is flagged for staff.",
    "injection_suspected": true
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225"
+ }
 }

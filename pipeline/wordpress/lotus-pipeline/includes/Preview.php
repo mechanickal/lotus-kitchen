@@ -28,6 +28,11 @@ final class Preview
             return;
         }
 
+        // Page-cache plugins honour DONOTCACHEPAGE and nocache_headers(), CDNs honour no-store.
+        if (!defined('DONOTCACHEPAGE')) {
+            define('DONOTCACHEPAGE', true);
+        }
+        nocache_headers();
         header('X-Robots-Tag: noindex');
         header('Cache-Control: no-store');
         header('Referrer-Policy: no-referrer'); // the URL carries the token

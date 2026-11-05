@@ -1,16 +1,22 @@
 """Model providers: the live Anthropic API, and a fixture replayer for offline runs.
 
-Providers only turn a prompt into raw JSON text. Parsing, schema validation and
-the single repair attempt live in models.structured_call, so every provider is
-held to the same output contract.
+Providers only turn a prompt into raw JSON text (plus token usage). Parsing,
+schema validation and the single repair attempt live in models.structured_call,
+so every provider is held to the same output contract. MeteredProvider records
+each call's agent, prompt version, model and tokens for the audit trail.
+
+The reference runs every agent on the one model named by $LOTUS_MODEL; the
+per-agent model tiers of README section 3 are approximated with per-agent
+effort (DEFAULT_EFFORT).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -31,11 +37,19 @@ class AgentCall:
     system: str
     messages: list[dict[str, str]]
     schema: dict[str, Any]
+    prompt_version: str = ""  # PromptLibrary.version() of the agent's template
     max_tokens: int = DEFAULT_MAX_TOKENS
 
 
+@dataclass
+class Completion:
+    text: str
+    model: str = ""
+    usage: dict[str, int] = field(default_factory=dict)
+
+
 class Provider(Protocol):
-    def complete(self, call: AgentCall) -> str:
+    def complete(self, call: AgentCall) -> Completion:
         """Return the model's raw text answer for `call`."""
 
 
@@ -84,7 +98,7 @@ class AnthropicProvider:
         self._client = client
         self._effort = _effort_table(effort)
 
-    def complete(self, call: AgentCall) -> str:
+    def complete(self, call: AgentCall) -> Completion:
         import anthropic
 
         output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": for_api(call.schema)}}
@@ -94,7 +108,9 @@ class AnthropicProvider:
             response = self._client.messages.create(
                 model=self.model,
                 max_tokens=call.max_tokens,
-                system=call.system,
+                # Intake sends the same system prompt for all three samples (and the repair round),
+                # so it is cached; prompts below the model's minimum cacheable length are not.
+                system=[{"type": "text", "text": call.system, "cache_control": {"type": "ephemeral"}}],
                 messages=call.messages,
                 output_config=output_config,
             )
@@ -110,7 +126,8 @@ class AnthropicProvider:
             raise ProviderRefusal(f"{call.agent}: model declined ({getattr(details, 'category', None)})")
         if response.stop_reason == "max_tokens":
             raise ProviderTruncated(f"{call.agent}: output truncated at max_tokens={call.max_tokens}")
-        return "".join(block.text for block in response.content if block.type == "text")
+        text = "".join(block.text for block in response.content if block.type == "text")
+        return Completion(text=text, model=getattr(response, "model", self.model), usage=_usage(response))
 
 
 class FixtureProvider:
@@ -128,7 +145,7 @@ class FixtureProvider:
         self.calls: list[AgentCall] = []
         self._next_index: dict[str, int] = defaultdict(int)
 
-    def complete(self, call: AgentCall) -> str:
+    def complete(self, call: AgentCall) -> Completion:
         self.calls.append(call)
         index = self._next_index[call.agent]
         self._next_index[call.agent] += 1
@@ -136,7 +153,33 @@ class FixtureProvider:
         if index >= len(outputs):
             raise FixtureMissing(f"{self.case_id}: no fixture for agent {call.agent!r} sample {index}")
         output = outputs[index]
-        return output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
+        return Completion(output if isinstance(output, str) else json.dumps(output, ensure_ascii=False), "fixture")
+
+
+@dataclass
+class CallRecord:
+    agent: str
+    prompt_version: str
+    model: str  # a hash of the model id, so audit exports never carry the id itself
+    usage: dict[str, int]
+
+
+class MeteredProvider:
+    """Wraps a provider and keeps one CallRecord per call until the pipeline drains them into the audit."""
+
+    def __init__(self, inner: Provider):
+        self.inner = inner
+        self._records: list[CallRecord] = []
+
+    def complete(self, call: AgentCall) -> Completion:
+        completion = self.inner.complete(call)
+        model = hashlib.sha256(completion.model.encode()).hexdigest()[:12] if completion.model else ""
+        self._records.append(CallRecord(call.agent, call.prompt_version, model, dict(completion.usage)))
+        return completion
+
+    def drain(self) -> list[CallRecord]:
+        records, self._records = self._records, []
+        return records
 
 
 def load_fixture(case_id: str, directory: Path | None = None) -> dict[str, Any]:
@@ -144,6 +187,12 @@ def load_fixture(case_id: str, directory: Path | None = None) -> dict[str, Any]:
     if not path.is_file():
         raise FixtureMissing(f"no fixture file {path}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _usage(response: Any) -> dict[str, int]:
+    usage = getattr(response, "usage", None)
+    names = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    return {name: value for name in names if isinstance(value := getattr(usage, name, None), int)}
 
 
 def _effort_table(overrides: dict[str, str] | None) -> dict[str, str]:

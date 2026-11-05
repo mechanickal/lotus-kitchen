@@ -146,14 +146,21 @@ install_site() {
       -e "s#{SQLITE_PLUGIN}#sqlite-database-integration/load.php#g" \
       "$plugin/db.copy" >"$SITE/wp-content/db.php"
 
-  ln -s "$REPO_ROOT" "$SITE/wp-content/themes/lotus-kitchen"
-  mkdir -p "$SITE/wp-content/mu-plugins"
-  ln -s "$HERE/lotus-pipeline" "$SITE/wp-content/mu-plugins/lotus-pipeline"
-  ln -s "$HERE/lotus-pipeline-loader.php" "$SITE/wp-content/mu-plugins/lotus-pipeline-loader.php"
-  ln -s "$HERE/dev/no-emoji-cdn.php" "$SITE/wp-content/mu-plugins/lotus-dev-no-emoji-cdn.php"
-
+  link_code
   write_wp_config
   php "$HERE/dev/install.php" "$SITE" "$LOTUS_WP_ADMIN_PASSWORD"
+}
+
+# Theme, mu-plugin and dev-only mu-plugins are symlinks, refreshed on every start so an
+# existing install picks up newly added files.
+link_code() {
+  local mu="$SITE/wp-content/mu-plugins"
+  mkdir -p "$mu"
+  ln -sfn "$REPO_ROOT" "$SITE/wp-content/themes/lotus-kitchen"
+  ln -sfn "$HERE/lotus-pipeline" "$mu/lotus-pipeline"
+  ln -sfn "$HERE/lotus-pipeline-loader.php" "$mu/lotus-pipeline-loader.php"
+  ln -sfn "$HERE/dev/no-emoji-cdn.php" "$mu/lotus-dev-no-emoji-cdn.php"
+  ln -sfn "$HERE/dev/test-hooks.php" "$mu/lotus-dev-test-hooks.php"
 }
 
 server_running() { [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; }
@@ -192,6 +199,7 @@ up() {
   write_state
   load_state
   [[ -f "$SITE/wp-config.php" && -f "$WP_DIR/db/lotus.sqlite" ]] || install_site
+  link_code
   start_server
 }
 

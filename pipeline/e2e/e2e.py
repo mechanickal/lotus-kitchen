@@ -470,7 +470,6 @@ class E2E:
             tenant=self.tenant,
             secrets_=self.keys,
             clock=SystemClock(),
-            exclude_example=case_id,
         )
         text = self.golden[case_id]["input"]
         [record] = pipeline.submit(text, case_id=case_id)

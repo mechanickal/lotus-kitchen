@@ -1,9 +1,11 @@
 """A0 Intake: founder text -> ChangeRequest(s), with self-consistency voting.
 
 Three independent samples are drawn and every structured entity is decided by
-majority vote. Any non-unanimous vote is a disagreement (+40 risk); a vote
-with no majority marks a required entity as missing, which triggers a
-clarifying question instead of a guess.
+majority vote (see intents.py for how each entity votes). Any non-unanimous
+vote is a disagreement (+40 risk); a vote with no majority marks a required
+entity as missing, which triggers a clarifying question instead of a guess.
+The samples come from the same prompt, so their agreement is a cheap
+consistency check, not a calibrated confidence.
 """
 
 from __future__ import annotations
@@ -11,13 +13,13 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from datetime import date, datetime
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
 from ..catalog import Catalog
 from ..config import Clock, Tenant
-from ..intents import INTENTS
+from ..intents import INTENTS, check_intake
 from ..llm import Provider
 from ..models import ChangeRequest, IntakeResult, structured_call
 from ..prompts import PromptLibrary, spotlight
@@ -28,6 +30,8 @@ SAMPLES = 3
 FEW_SHOTS = 4
 FALLBACK_QUESTION = "Sorry, could you say a little more about what you would like to change?"
 _DASHES = re.compile(r"\s*[‐-―-]\s*")
+# Numbers and times in descriptive text: "11:30am", "11.30" and "11:30" all read 1130; "11:00" reads 11.
+_FACT = re.compile(r"\d+(?:[:.]\d{2})?")
 
 
 class IntakeAgent:
@@ -47,13 +51,19 @@ class IntakeAgent:
         self._tenant = tenant
         self._clock = clock
 
-    def run(self, text: str, *, source: str, cr_id: str, exclude_example: str | None = None) -> IntakeResult:
-        system = self._prompts.render("a0-intake", self._prompt_context(text, exclude_example))
+    def run(self, text: str, *, source: str, cr_id: str) -> IntakeResult:
+        system = self._prompts.render("a0-intake", self._prompt_context(text))
         user = spotlight(text, source, cr_id)
         samples, repaired = [], False
         for _ in range(SAMPLES):
             result = structured_call(
-                self._provider, agent="intake", system=system, user=user, schema=INTAKE_SCHEMA, check=check_intake
+                self._provider,
+                agent="intake",
+                system=system,
+                user=user,
+                schema=INTAKE_SCHEMA,
+                check=check_intake,
+                prompt_version=self._prompts.version("a0-intake"),
             )
             samples.append(result.data)
             repaired |= result.repaired
@@ -61,38 +71,18 @@ class IntakeAgent:
         outcome.repaired = repaired
         return outcome
 
-    def _prompt_context(self, text: str, exclude_example: str | None) -> dict[str, Any]:
+    def _prompt_context(self, text: str) -> dict[str, Any]:
         local = self._tenant.local_now(self._clock)
-        examples = self._memory.nearest(text, FEW_SHOTS, exclude=exclude_example)
+        examples = self._memory.nearest(text, FEW_SHOTS)
         return {
             "tenant": {"name": self._tenant.name, "currency": self._tenant.currency, "timezone": self._tenant.timezone},
             "now_local": local.strftime("%A %d %B %Y, %H:%M (%Y-%m-%d)"),
             "settings_catalog_compact": self._catalog.compact(),
             "few_shots": [
-                {"input": example.input, "output_json": json.dumps(example.output, ensure_ascii=False)}
+                {"input": example.prompt_input(), "output_json": json.dumps(example.output, ensure_ascii=False)}
                 for example in examples
             ],
         }
-
-
-def check_intake(data: dict[str, Any]) -> list[str]:
-    """Entity types and the missing/clarifying-question rule, per the intent catalog."""
-    errors = []
-    for index, request in enumerate(data["requests"]):
-        where = f"requests[{index}]"
-        spec = INTENTS[request["intent"]]
-        entities = {name: value for name, value in request["entities"].items() if value is not None}
-        for name, value in entities.items():
-            if name not in spec:
-                errors.append(f"{where}.entities.{name}: not an entity of {request['intent']}")
-            elif not _entity_ok(spec[name].kind, spec[name].choices, value):
-                errors.append(f"{where}.entities.{name}: {value!r} is not a valid {spec[name].kind}")
-        for name, entity in spec.items():
-            if entity.required and name not in entities and name not in request["missing"]:
-                errors.append(f"{where}: required entity {name!r} is neither given nor listed in missing")
-        if request["missing"] and not (request["clarifying_question"] or "").strip():
-            errors.append(f"{where}: missing entities need a clarifying_question")
-    return errors
 
 
 def vote(samples: list[dict[str, Any]]) -> IntakeResult:
@@ -125,14 +115,16 @@ def _vote_request(index: int, items: list[dict[str, Any]], disagreements: list[s
     }
     for name, spec in INTENTS[intent].items():
         values = [item["entities"].get(name) for item in agreeing]
-        if not spec.voted:
+        if spec.vote == "off":
             value = next((v for v in values if v is not None), None)
         else:
-            value, unanimous = _majority(values, len(agreeing))
+            value, unanimous = _majority(values, len(agreeing), _facts if spec.vote == "facts" else _normalise)
             if not unanimous:
                 disagreements.append(name)
-            if value is None and spec.required:
-                missing.add(name)  # absent, or no majority: ask rather than guess
+            if value is None and spec.vote == "facts" and None not in values:
+                value = values[0]  # every sample described it; the differing numbers are already a disagreement
+        if value is None and spec.required:
+            missing.add(name)  # absent, or no majority: ask rather than guess
         if value is not None and name not in missing:
             entities[name] = value
 
@@ -148,9 +140,9 @@ def _vote_request(index: int, items: list[dict[str, Any]], disagreements: list[s
     )
 
 
-def _majority(values: list[Any], total: int) -> tuple[Any, bool]:
+def _majority(values: list[Any], total: int, key: Callable[[Any], Any] | None = None) -> tuple[Any, bool]:
     """(winning original value or None, all samples agreed). Winner needs > half of `total`."""
-    keys = [_normalise(value) for value in values]
+    keys = [(key or _normalise)(value) for value in values]
     winner_key, votes = Counter(keys).most_common(1)[0]
     unanimous = votes == total and len(values) == total
     if 2 * votes <= total or winner_key is None:
@@ -167,18 +159,8 @@ def _normalise(value: Any) -> Any:
     return ("text", _DASHES.sub("-", text))
 
 
-def _entity_ok(kind: str, choices: tuple[str, ...], value: Any) -> bool:
-    if kind == "enum":
-        return value in choices
-    if kind == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
-    if not isinstance(value, str) or not value.strip():
-        return False
-    try:
-        if kind == "date":
-            date.fromisoformat(value)
-        elif kind == "datetime":
-            datetime.fromisoformat(value)
-    except ValueError:
-        return False
-    return True
+def _facts(value: Any) -> Any:
+    if value is None:
+        return None
+    numbers = (re.sub(r"[:.]", "", re.sub(r"[:.]00$", "", fact)) for fact in _FACT.findall(str(value)))
+    return ("facts", tuple(numbers))

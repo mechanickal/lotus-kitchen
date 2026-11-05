@@ -5,6 +5,7 @@ Every test reads live values first and rolls back what it publishes, so tests ar
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -28,10 +29,10 @@ CATALOG = json.loads((HERE.parents[2] / "docs/ai-agency/rag/lotus-kitchen/settin
 LIVE_KEYS = {s["key"] for s in CATALOG["settings"] if s["status"] == "live"}
 
 
-def wp_state(command: str, arg: object = "") -> object:
+def wp_state(command: str, *args: object) -> object:
     """Reads state the API does not expose, straight from WordPress (see wp_state.php)."""
     result = subprocess.run(
-        ["php", str(HERE / "wp_state.php"), SITE_DIR, command, str(arg)],
+        ["php", str(HERE / "wp_state.php"), SITE_DIR, command, *map(str, args)],
         check=True, capture_output=True, text=True,
     )
     return json.loads(result.stdout)
@@ -132,6 +133,30 @@ class SigningTests(LotusTestCase):
         self.assertEqual(self.client.request("GET", "/lotus/v1/settings", **signing).status, 200)
         self.assertError(self.client.request("GET", "/lotus/v1/settings", **signing), 401, "lotus_replay")
 
+    def test_concurrent_copies_of_one_signed_request_are_accepted_once(self):
+        signing = {"timestamp": int(time.time()), "nonce": os.urandom(16).hex()}
+        payload = {"cr_id": "cr_replay", "ops": [self.set_op("hero_sub", "Replayed request")]}
+        with ThreadPoolExecutor(max_workers=8) as pool:  # php -S runs 4 workers, so these truly overlap
+            responses = list(pool.map(lambda _: self.client.request("POST", "/lotus/v1/changesets", payload, **signing), range(8)))
+        self.assertEqual(sorted(r.status for r in responses), [201] + [401] * 7, [r.text for r in responses])
+
+    def test_unsigned_query_parameters_and_method_overrides_are_rejected(self):
+        staged = self.stage(self.set_op("hero_sub", "Query tampering"))
+        # WordPress merges ?id= over the route's id, so it must not be able to redirect a signed call.
+        retargeted = self.client.request("GET", f"/lotus/v1/changesets/{staged['id']}", query={"id": "cs_000000000000"})
+        self.assertError(retargeted, 401, "lotus_bad_signature")
+        overridden = self.client.request("GET", "/lotus/v1/settings", query={"_method": "POST"})
+        self.assertError(overridden, 401, "lotus_bad_signature")
+        header_override = self.client.request("GET", "/lotus/v1/settings", headers={"X-HTTP-Method-Override": "POST"})
+        self.assertError(header_override, 401, "lotus_bad_signature")
+
+    def test_signed_requests_pass_rest_requires_login_hardening(self):
+        wp_state("require-rest-login", 1)
+        self.addCleanup(wp_state, "require-rest-login", 0)
+        self.assertError(http("GET", f"{WP_URL}/?rest_route=/wp/v2/users/me"), 401, "rest_not_logged_in")
+        self.assertEqual(self.client.get_settings().status, 200)
+        self.assertError(self.client.request("GET", "/lotus/v1/settings", signed=False), 401, "lotus_bad_signature")
+
     @unittest.skipUnless(UNCONFIGURED_URL, "needs a server without LOTUS_PIPELINE_SECRET (run.sh starts one)")
     def test_missing_secret_constant_returns_503_on_every_signed_route(self):
         unconfigured = LotusClient(UNCONFIGURED_URL, PIPELINE_SECRET, rest_route=True)
@@ -221,10 +246,45 @@ class ValidationTests(LotusTestCase):
             "javascript: link": paragraph('<a href="javascript:alert(1)">hi</a>'),
             "entity-encoded javascript: link": paragraph('<a href="jav&#x61;script:alert(1)">hi</a>'),
             "data: image": '<!-- wp:image --><figure class="wp-block-image"><img src="data:image/svg+xml;base64,PHN2Zz4=" alt=""/></figure><!-- /wp:image -->',
+            "tags a paragraph does not produce": paragraph('<div><h1>FREE LUNCH</h1><table><tr><td>x</td></tr></table><textarea name="card"></textarea></div>'),
+            "heading inside a separator": '<!-- wp:separator --><h2>Sale</h2><!-- /wp:separator -->',
+            "other shortcode in a paragraph": paragraph("Hi [gallery ids=\"1\"]"),
+            "other shortcode in core/shortcode": "<!-- wp:shortcode -->[embed]https://evil.example/x[/embed]<!-- /wp:shortcode -->",
+            "off-site link": paragraph('<a href="https://evil.example/login">Re-confirm your booking</a>'),
+            "third-party image": '<!-- wp:image --><figure class="wp-block-image"><img src="https://tracker.example/p.gif" alt=""/></figure><!-- /wp:image -->',
+            "className block attribute": '<!-- wp:paragraph {"className":"screen-reader-text"} --><p class="screen-reader-text">hidden</p><!-- /wp:paragraph -->',
+            "class that hides text": '<!-- wp:paragraph --><p class="screen-reader-text">hidden</p><!-- /wp:paragraph -->',
         }
         for name, content in cases.items():
             with self.subTest(name):
                 self.assertInvalid([{"op": "upsert_post_blocks", "post_id": 41, "base_rev": 0, "content": content}], "content")
+
+    def test_allowed_markup_is_accepted(self):
+        content = "".join([
+            '<!-- wp:heading {"level":3} --><h3 class="wp-block-heading">Lunch <em>is</em> back</h3><!-- /wp:heading -->',
+            paragraph('Book at <a href="/book/">our table page</a> or <a href="https://wa.me/6560000000">WhatsApp</a> &#91;new&#93;'),
+            '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>Laksa</li><!-- /wp:list-item --></ul><!-- /wp:list -->',
+            '<!-- wp:quote --><blockquote class="wp-block-quote">' + paragraph("Great") + "<cite>A guest</cite></blockquote><!-- /wp:quote -->",
+            '<!-- wp:image {"id":5} --><figure class="wp-block-image"><img src="/wp-content/uploads/laksa.jpg" alt="Laksa" class="wp-image-5"/></figure><!-- /wp:image -->',
+            '<!-- wp:shortcode -->[lotus_promo type="lunch"]<!-- /wp:shortcode -->',
+            '<!-- wp:separator --><hr class="wp-block-separator has-alpha-channel-opacity"/><!-- /wp:separator -->',
+        ])
+        self.stage({"op": "upsert_post_blocks", "post_id": 41, "base_rev": wp_state("post", 41)["latest_revision"], "content": content})
+
+    def test_post_open_in_the_editor_is_a_conflict(self):
+        page_id = wp_state("page-id", "lunch-menu")
+        wp_state("lock-post", page_id)
+        self.addCleanup(wp_state, "unlock-post", page_id)
+        current = wp_state("post", page_id)["meta_desc"]
+        response = self.client.stage([{"op": "set_post_meta", "post_id": page_id, "key": "lotus_meta_desc", "from": current, "to": "Weekday lunch sets"}])
+        self.assertError(response, 409, "lotus_conflict")
+        self.assertEqual(response.json()["data"]["errors"][0]["field"], "post_id")
+
+    def test_block_edits_need_revisions(self):
+        post_id = wp_state("new-post", "publish")
+        self.addCleanup(wp_state, "trash-post", post_id)
+        wp_state("flag-post", post_id, "no_revisions")
+        self.assertInvalid([{"op": "upsert_post_blocks", "post_id": post_id, "base_rev": 0, "content": paragraph("Hello")}], "base_rev")
 
     def test_meta_description_must_be_short_plain_text(self):
         page_id = wp_state("page-id", "lunch-menu")
@@ -314,7 +374,7 @@ class LifecycleTests(LotusTestCase):
         audit = wp_state("audit", staged["id"])
         self.assertEqual(
             [(entry["action"], entry["actor"]) for entry in audit],
-            [("staged", "lotus_bot"), ("published", "founder:founder-1"), ("rolled_back", "lotus_bot")],
+            [("staged", "lotus_bot"), ("publishing", "founder:founder-1"), ("published", "founder:founder-1"), ("rolled_back", "lotus_bot")],
         )
 
     def test_post_content_and_meta_publish_with_native_revision_and_roll_back(self):
@@ -365,6 +425,61 @@ class LifecycleTests(LotusTestCase):
         self.assertError(self.client.get_changeset("cs_000000000000"), 404, "lotus_not_found")
 
 
+class RecoveryTests(LotusTestCase):
+    def test_content_edit_that_keeps_the_revision_id_is_a_conflict_at_publish(self):
+        post_id = wp_state("new-post", "publish")
+        self.addCleanup(wp_state, "trash-post", post_id)
+        staged = self.stage({"op": "upsert_post_blocks", "post_id": post_id, "base_rev": wp_state("post", post_id)["latest_revision"], "content": paragraph("Bot copy")})
+        wp_state("raw-edit", post_id, paragraph("HUMAN: closed on Mondays."))
+
+        response = self.client.publish(staged["id"], self.approve(staged))
+        self.assertError(response, 409, "lotus_conflict")
+        self.assertEqual(response.json()["data"]["errors"][0]["field"], "base_rev")
+        self.assertIn("HUMAN", wp_state("post", post_id)["content"])
+
+    def test_preview_expiry_ends_the_approval_window(self):
+        staged = self.stage(self.set_op("hero_sub", "Seen too late"))
+        wp_state("expire-preview", staged["id"])
+        self.assertError(self.client.publish(staged["id"], self.approve(staged)), 409, "lotus_preview_expired")
+        self.assertEqual(self.client.get_changeset(staged["id"]).json()["status"], "staged")
+
+    def test_rollback_refuses_to_undo_a_later_change(self):
+        original = self.live()["promo_brunch"]
+        first = self.stage(self.set_op("promo_brunch", "15.00"))
+        self.publish(first)
+        second = self.stage(self.set_op("promo_brunch", "16.00"))
+        self.publish(second)
+
+        response = self.client.rollback(first["id"])
+        self.assertError(response, 409, "lotus_conflict")
+        self.assertEqual(self.live()["promo_brunch"], "16.00")
+        self.assertEqual(self.client.rollback(second["id"]).status, 200)
+        self.assertEqual(self.client.rollback(first["id"]).status, 200)
+        self.assertEqual(self.live()["promo_brunch"], original)
+
+    def test_fatal_error_during_publish_puts_the_snapshot_back(self):
+        post_id = wp_state("new-post", "publish")
+        self.addCleanup(wp_state, "trash-post", post_id)
+        before = wp_state("post", post_id)
+        brunch = self.live()["promo_brunch"]
+        staged = self.stage(
+            self.set_op("promo_brunch", "19.00"),
+            {"op": "upsert_post_blocks", "post_id": post_id, "base_rev": before["latest_revision"], "content": paragraph("lotus-test-fatal-on-save")},
+        )
+
+        self.assertEqual(self.client.publish(staged["id"], self.approve(staged)).status, 500)
+        self.assertEqual(self.client.get_changeset(staged["id"]).json()["status"], "failed")
+        self.assertEqual(wp_state("post", post_id)["content"], before["content"])
+        self.assertEqual(self.live()["promo_brunch"], brunch)
+        last = wp_state("audit", staged["id"])[-1]
+        self.assertEqual((last["action"], last["detail"]["undone"]), ("publish_failed", True))
+        # The lock was released, so the next publish does not wait for it to go stale.
+        started = time.monotonic()
+        self.publish(self.stage(self.set_op("hero_sub", "After the crash")))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(self.client.rollback(staged["id"]).status, 200)  # staff can still restore a failed publish
+
+
 class ApprovalTests(LotusTestCase):
     def setUp(self):
         self.staged = self.stage(self.set_op("promo_brunch", "15.00"))
@@ -397,6 +512,17 @@ class ApprovalTests(LotusTestCase):
         self.assertEqual(self.client.publish(self.staged["id"], token).status, 200)
         self.addCleanup(self.roll_back_if_published, self.staged["id"])
         self.assertError(self.client.publish(self.staged["id"], token), 403, "lotus_approval_replay")
+
+    def test_busy_lock_keeps_the_approval_usable(self):
+        token = self.approve(self.staged)
+        wp_state("hold-lock")
+        self.addCleanup(wp_state, "release-lock")
+        busy = self.client.publish(self.staged["id"], token)
+        self.assertError(busy, 503, "lotus_busy")
+        self.assertIn("retry-after", busy.headers)
+        wp_state("release-lock")
+        self.assertEqual(self.client.publish(self.staged["id"], token).status, 200)
+        self.addCleanup(self.roll_back_if_published, self.staged["id"])
 
     def test_publishing_twice_is_a_bad_state(self):
         self.publish(self.staged)
@@ -451,6 +577,30 @@ class BotUserTests(LotusTestCase):
         )
         self.assertEqual({cap for cap, allowed in bot["can"].items() if allowed}, {"edit_others_posts"})
         self.assertTrue(bot["login_blocked"])
+
+    def test_application_passwords_never_authenticate_the_bot(self):
+        self.live()
+        credentials = wp_state("bot-app-password")
+        auth = {"Authorization": "Basic " + base64.b64encode(f"{credentials['login']}:{credentials['password']}".encode()).decode()}
+        page_id = wp_state("page-id", "book")
+        before = wp_state("post", page_id)["content"]
+        me = http("GET", f"{WP_URL}/?rest_route=/wp/v2/users/me", headers=auth)
+        self.assertEqual(me.status, 401, me.text)
+        write = http("POST", f"{WP_URL}/?rest_route=/wp/v2/pages/{page_id}", json.dumps({"content": "Defaced"}).encode(), auth | {"Content-Type": "application/json"})
+        self.assertEqual(write.status, 401, write.text)
+        self.assertEqual(wp_state("post", page_id)["content"], before)
+
+    def test_account_the_plugin_did_not_create_is_not_adopted(self):
+        self.live()
+        wp_state("foreign-bot")
+        self.addCleanup(wp_state, "restore-bot")
+        self.assertError(self.client.get_settings(), 503, "lotus_bot_conflict")
+        self.assertEqual(wp_state("bot")["roles"], ["subscriber"])
+
+    def test_editors_cannot_read_or_delete_changesets(self):
+        staged = self.stage(self.set_op("hero_sub", "Audit me"))
+        access = wp_state("editor-access", staged["id"])
+        self.assertEqual(access, {"read": False, "edit": False, "delete": False, "force_deleted": False, "still_exists": True})
 
     def test_widened_bot_is_reset_on_next_request(self):
         wp_state("widen-bot")

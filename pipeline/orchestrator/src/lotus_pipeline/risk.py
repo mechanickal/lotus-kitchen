@@ -36,11 +36,14 @@ FOUNDER_PREVIEW = "founder_preview"
 AGENCY_REVIEW = "agency_review"
 CLARIFY = "clarify"
 
-# Cheap first-line injection detector; the agents' own flags are a second line.
+# Cheap first-line injection detector; the agents' own flags are a second line. It runs on the
+# founder's text, on retrieved post text and on the rendered preview. A founder correcting
+# themselves ("ignore my previous message", "forget the previous price") is not an attack.
 _INJECTION_PATTERNS = [
     re.compile(p, re.I)
     for p in (
-        r"\b(ignore|disregard|forget)\b.{0,40}\b(rules|instructions|guidelines|previous|above|system)\b",
+        r"\b(ignore|disregard|forget)\b.{0,40}\b(rules|instructions|guidelines|system|prompt)\b",
+        r"\b(ignore|disregard)\s+(everything|all)\s+(above|before)\b",
         r"\byou are now\b",
         r"\b(system|developer) (prompt|message)\b",
         r"\b(without|skip(ping)?|bypass(ing)?)\b.{0,15}\b(preview|approval|review)\b",

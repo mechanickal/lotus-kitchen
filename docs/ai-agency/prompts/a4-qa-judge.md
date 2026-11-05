@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Techniques** | **LLM-as-judge** with an **analytic rubric** (per-criterion pass/fail) · **pairwise** before/after comparison · evidence-required verdicts · run on a **different model family** than A3 (reduces self-preference bias) |
-| **Model tier** | strong, multimodal |
+| **Techniques** | **LLM-as-judge** with an **analytic rubric** (per-criterion pass/fail) · **pairwise** before/after comparison · evidence-required verdicts · in production, a **different model family** from A3 (reduces self-preference bias) |
+| **Model tier** | strong, multimodal (reference: the model in `LOTUS_MODEL`, effort `medium`; a different family needs a second provider, which the reference does not have) |
 | **Inputs** | change request, plan ops, deterministic QA results (Playwright, link check, axe, pixel diff regions), before/after screenshots at 1280 px and 390 px |
+| **Reference inputs** | change request, compiled ops, checks D1–D5, the rendered text of every affected page live (before) and in preview (after) with its meta description, the word-level diff computed by code (as `diff_regions`), and the brand kit for C4. No screenshots (`agents/qa.py`). |
 | **Output** | `Verdict` |
 | **Version** | judge@1.1 |
 
@@ -12,6 +13,15 @@ Deterministic checks run first and can fail the build alone:
 schema valid, HTTP 200 on all affected URLs, no new broken links, no new axe
 violations of serious or critical impact, pixel diff only inside expected
 regions (for Tier 0), mobile layout has no horizontal overflow.
+The reference runs D1 preview reachable, D2 preview private (`noindex`,
+`no-store`), D3 change visible in the preview (per setting, and the meta tag of
+every changed page), D4 live site unchanged, and D5 only planned text changed:
+a word-level diff of every affected page, live against preview, may only remove
+words of the values being replaced and add words of the staged values
+(`checks.py`). D5 decides C2 ("only that") in code; the judge still reads the
+diff, and its value is C1 wording, C4 brand voice and C5 safety, which need
+judgement. Code also derives `overall` from the criteria and sends a verdict
+that contradicts its own criteria back for one repair.
 
 ## System prompt
 

@@ -68,6 +68,7 @@ class ContextAgent:
             system=system,
             user=spotlight(text, "founder_text", cr_id),
             schema=CONTEXT_SCHEMA,
+            prompt_version=self._prompts.version("a2-context"),
         )
         return result.data["queries"], result.data["injection_suspected"], result.repaired
 

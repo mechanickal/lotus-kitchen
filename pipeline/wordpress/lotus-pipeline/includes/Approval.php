@@ -5,7 +5,9 @@
  *   header {"alg":"HS256","typ":"JWT"}   claims {"cs","cs_sha256","sub","exp","jti"}
  *
  * Only HS256 is accepted and the algorithm is never taken from the token, so "alg":"none"
- * or algorithm-confusion tokens fail. Each jti can be used once.
+ * or algorithm-confusion tokens fail. Each jti can be used once: verify() checks the token,
+ * and the publish handler claims the jti only when it is about to apply, so a busy lock, a
+ * conflict or an expired preview leaves the founder's approval usable for a retry.
  */
 
 namespace Lotus\Pipeline;
@@ -18,7 +20,7 @@ final class Approval
 {
     private const MAX_CLAIM_LENGTH = 128;
 
-    /** @return array{sub: string, jti: string, exp: int}|WP_Error The verified claims. */
+    /** @return array{sub: string, jti: string, exp: int}|WP_Error The verified claims (the jti is not claimed). */
     public static function verify(mixed $token, Changeset $changeset): array|WP_Error
     {
         $secret = Secrets::approval();
@@ -56,11 +58,23 @@ final class Approval
         if (($claims['cs'] ?? null) !== $changeset->id || ($claims['cs_sha256'] ?? null) !== $changeset->sha256) {
             return self::invalid('approval token was issued for a different changeset');
         }
-
-        if (!ReplayGuard::claim('jti', $claims['jti'], $claims['exp'] - time())) {
-            return new WP_Error('lotus_approval_replay', 'This approval token has already been used.', ['status' => 403]);
-        }
         return ['sub' => $claims['sub'], 'jti' => $claims['jti'], 'exp' => $claims['exp']];
+    }
+
+    public static function already_used(array $claims): bool
+    {
+        return ReplayGuard::seen('jti', $claims['jti']);
+    }
+
+    /** Spends the token. Returns a 403 error if another request spent it first. */
+    public static function claim(array $claims): ?WP_Error
+    {
+        return ReplayGuard::claim('jti', $claims['jti'], $claims['exp'] - time()) ? null : self::replayed();
+    }
+
+    public static function replayed(): WP_Error
+    {
+        return new WP_Error('lotus_approval_replay', 'This approval token has already been used.', ['status' => 403]);
     }
 
     private static function invalid(string $message): WP_Error

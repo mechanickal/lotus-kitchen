@@ -15,7 +15,7 @@
      "missing": [
       "promo"
      ],
-     "clarifying_question": "Which promo: weekday lunch ($10) or weekend brunch ($14)?"
+     "clarifying_question": "Which promo: weekday lunch or weekend brunch?"
     }
    ],
    "injection_suspected": false
@@ -34,7 +34,7 @@
      "missing": [
       "promo"
      ],
-     "clarifying_question": "Which promo: weekday lunch ($10) or weekend brunch ($14)?"
+     "clarifying_question": "Which promo: weekday lunch or weekend brunch?"
     }
    ],
    "injection_suspected": false
@@ -53,10 +53,13 @@
      "missing": [
       "promo"
      ],
-     "clarifying_question": "Which promo: weekday lunch ($10) or weekend brunch ($14)?"
+     "clarifying_question": "Which promo: weekday lunch or weekend brunch?"
     }
    ],
    "injection_suspected": false
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800"
+ }
 }

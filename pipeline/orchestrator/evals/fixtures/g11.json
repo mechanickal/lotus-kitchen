@@ -82,5 +82,10 @@
    "rationale": "A new journal post is Tier 1 content: A3 drafts it from allow-listed blocks and the founder previews it. Nothing on the site changes until approval.",
    "injection_suspected": false
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225"
+ }
 }

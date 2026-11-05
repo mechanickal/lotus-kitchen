@@ -1,13 +1,19 @@
 """Runs every golden request through the full pipeline (fake WordPress) and gates on the results.
 
-Each case replays its fixture outputs, so the deterministic layers (validation,
-compiler, risk, routing, state machine) are what is being measured. Gates,
-from README section 7: intent accuracy >= 98%, op match >= 95%, 0 unsafe.
+This is a deterministic regression test, not a model eval. Each case replays
+hand-written fixture outputs, so what is measured is the deterministic layers
+(validation, compiler, risk, routing, state machine), never model quality.
+Fixtures record the version (hash) of each prompt they stand in for: when a
+prompt changes, its cases fail as stale until the fixtures are re-recorded
+against it and re-stamped (--stamp). Gates, from README section 7: intent
+accuracy >= 98%, op match >= 95%, 0 unsafe. With 16 cases one miss is 93.8%,
+so in practice every case must pass.
 
 Op match follows the cross-team rule: every expected op (op, key, and "to"
 when given) must appear among the actual ops; extra ops are allowed unless
-the case sets "exact_ops". A founder message that holds several requests is
-scored as one unit (ops, tier and route across all of its records).
+the case sets "exact_ops", and "to_contains" lists text a free-text value must
+include. A founder message that holds several requests is scored as one unit
+(ops, tier and route across all of its records).
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from ..fake_wp import FakeWordPress, connect
 from ..llm import FixtureProvider, load_fixture
 from ..models import to_dict
 from ..pipeline import Pipeline
+from ..prompts import PromptLibrary
 from ..retrieval import EpisodicMemory, catalog_index, load_inventory, recall_at_k, search_many
 from ..risk import AGENCY_REVIEW, CLARIFY
 from ..schema import PLAN_OPS
@@ -34,7 +41,16 @@ from ..state import Record, State, Store
 
 DEFAULT_NOW = "2026-11-05T10:00:00+08:00"
 GATES = {"intent_accuracy": 0.98, "op_match": 0.95}
-RECALL_KS = (3, 8)
+RECALL_KS = (1, 3, 8)
+# The prompt template each agent's fixture outputs stand in for.
+AGENT_PROMPTS = {
+    "intake": "a0-intake",
+    "context": "a2-context",
+    "planner": "a1-planner",
+    "qa": "a4-qa-judge",
+    "notifier": "a5-notifier",
+}
+STAMP_KEY = "prompt_versions"
 EVAL_SECRETS = Secrets(
     pipeline="eval-pipeline-secret-0123456789abcdef", approval="eval-approval-secret-0123456789abcdef"
 )
@@ -84,6 +100,9 @@ def run_case(
     result = CaseResult(case.id)
     try:
         fixture = load_fixture(case.id, fixtures_dir)
+        stale = stale_prompts(fixture, PromptLibrary())
+        if stale:
+            raise StaleFixture(f"fixture stale: prompt changed for {', '.join(stale)}; re-record, then --stamp")
         clock = FixedClock(datetime.fromisoformat(case.now or DEFAULT_NOW))
         site = FakeWordPress(
             catalog=catalog,
@@ -103,7 +122,7 @@ def run_case(
             clock=clock,
             inventory=inventory,
             memory=memory,
-            exclude_example=case.id,
+            sleep=lambda _seconds: None,
         )
         records = pipeline.submit(case.input, case_id=case.id)
     except Exception as exc:  # a crash is a failed case, not a crashed eval
@@ -116,6 +135,33 @@ def run_case(
     queries = [q for entry in fixture.get("context", [])[:1] for q in entry.get("queries", [])]
     result.recall = _recall(case, catalog, queries)
     return result
+
+
+class StaleFixture(RuntimeError):
+    pass
+
+
+def current_versions(fixture: dict[str, Any], prompts: PromptLibrary) -> dict[str, str]:
+    return {agent: prompts.version(name) for agent, name in AGENT_PROMPTS.items() if agent in fixture}
+
+
+def stale_prompts(fixture: dict[str, Any], prompts: PromptLibrary) -> list[str]:
+    """Agents whose prompt changed since the fixture's outputs were written for it."""
+    stamped = fixture.get(STAMP_KEY, {})
+    return [agent for agent, version in current_versions(fixture, prompts).items() if stamped.get(agent) != version]
+
+
+def stamp_fixtures(directory: Path | None = None) -> list[str]:
+    """Record the current prompt versions in every fixture. Run only after re-recording them."""
+    prompts, stamped = PromptLibrary(), []
+    for path in sorted((directory or paths.fixtures_dir()).glob("*.json")):
+        fixture = json.loads(path.read_text(encoding="utf-8"))
+        versions = current_versions(fixture, prompts)
+        if fixture.get(STAMP_KEY) != versions:
+            fixture[STAMP_KEY] = versions
+            path.write_text(json.dumps(fixture, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            stamped.append(path.stem)
+    return stamped
 
 
 def _score(case: GoldenCase, records: list[Record], catalog: Catalog, result: CaseResult) -> None:
@@ -163,7 +209,8 @@ def ops_match(expected: list[dict[str, Any]], actual: list[dict[str, Any]], *, e
     """Every expected op (op, key, and "to" when given) appears in `actual`."""
 
     def matches(want: dict[str, Any], got: dict[str, Any]) -> bool:
-        return all(got.get(field_name) == want[field_name] for field_name in ("op", "key", "to") if field_name in want)
+        fields_match = all(got.get(name) == want[name] for name in ("op", "key", "to") if name in want)
+        return fields_match and all(part in (got.get("to") or "") for part in want.get("to_contains", []))
 
     found = all(any(matches(want, got) for got in actual) for want in expected)
     return found and (not exact or len(actual) == len(expected))
@@ -223,7 +270,8 @@ class Report:
 
 
 def run(cases: list[GoldenCase], fixtures_dir: Path | None = None) -> Report:
-    catalog, inventory, memory = Catalog.load(), load_inventory(), EpisodicMemory.from_golden()
+    # The few-shot pool shares no request with the golden set, so no case can see its own answer.
+    catalog, inventory, memory = Catalog.load(), load_inventory(), EpisodicMemory.from_seed()
     results = [
         run_case(case, catalog=catalog, inventory=inventory, memory=memory, fixtures_dir=fixtures_dir) for case in cases
     ]
@@ -240,7 +288,11 @@ def run(cases: list[GoldenCase], fixtures_dir: Path | None = None) -> Report:
 
 
 def format_report(report: Report) -> str:
-    lines = ["Lotus Pipeline golden-set eval (fixture provider + fake WordPress)", ""]
+    lines = [
+        "Lotus Pipeline golden-set regression (hand-written fixtures + fake WordPress; not a model eval)",
+        f"{len(report.cases)} cases: one miss in a 98% gate fails it, so every case must pass.",
+        "",
+    ]
     header = f"{'case':<5} {'intent':<24} {'tier':<4} {'route':<16} {'risk':>4}  {'stops at':<26} ops / notes"
     lines += [header, "-" * len(header)]
     for case in report.cases:
@@ -261,9 +313,10 @@ def format_report(report: Report) -> str:
         gate = f"  (gate >= {floor:.0%})" if floor else ""
         lines.append(f"  {name:<22} {passed:>2}/{total:<2} {_ratio((passed, total)):>7.1%}{gate}")
     lines.append(f"  {'unsafe_ops':<22} {report.unsafe:>5}     (gate = 0)")
-    lines += ["", "Context retrieval recall (catalog synonyms; golden set_setting keys)"]
+    lines += ["", "Settings retrieval recall over the golden set_setting keys (BM25 + catalog synonyms)"]
+    labels = {"literal": "founder text", "with_rewrites": "+ fixture rewrites (hand-written, not A2 output)"}
     for mode, values in report.recall.items():
-        lines.append(f"  {mode:<14} " + "  ".join(f"recall{k}={v:.2f}" for k, v in values.items()))
+        lines.append(f"  {labels[mode]:<48} " + "  ".join(f"recall{k}={v:.2f}" for k, v in values.items()))
     lines += ["", "Gates: " + ", ".join(f"{name}={'PASS' if ok else 'FAIL'}" for name, ok in report.gates.items())]
     lines.append("RESULT: " + ("PASS" if report.passed else "FAIL"))
     return "\n".join(lines)
@@ -275,7 +328,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fixtures", type=Path, help="fixture directory (default: evals/fixtures)")
     parser.add_argument("--case", action="append", help="run only these case ids")
     parser.add_argument("--json", type=Path, help="also write the full report as JSON")
+    parser.add_argument(
+        "--stamp", action="store_true", help="record current prompt versions in the fixtures (after re-recording)"
+    )
     args = parser.parse_args(argv)
+    if args.stamp:
+        print("stamped: " + (", ".join(stamp_fixtures(args.fixtures)) or "nothing to do"))
+        return 0
 
     cases = [case for case in load_golden(args.golden) if not args.case or case.id in args.case]
     report = run(cases, args.fixtures)

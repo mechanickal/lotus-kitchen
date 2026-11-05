@@ -80,5 +80,10 @@
    "rationale": "The hero button link is cta_url. chope.co is on the allow-list; external links are always reviewed by staff before the founder preview.",
    "injection_suspected": false
   }
- ]
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225"
+ }
 }

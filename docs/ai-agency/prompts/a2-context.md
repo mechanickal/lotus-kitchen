@@ -2,53 +2,72 @@
 
 | | |
 |---|---|
-| **Techniques** | **RAG** · **Multi-query rewriting** (3 paraphrases incl. synonyms/old values) · hybrid search (BM25 + vector) + rerank · **Cite-or-abstain** grounding |
-| **Model tier** | mid |
-| **Tools** | `rag_search(queries[], corpora[], k)`, `get_settings()`, `get_post_blocks(post_id)`, `search_content(text)` (WP REST `?search=`) |
-| **Output** | `Targets` |
-| **Version** | context@1.2 |
+| **Techniques** | **Multi-query rewriting** (up to 3 queries: literal, synonym or business phrasing, current value) feeding **RAG that code runs** · **cite-or-abstain by construction** (only code attaches locations and citations) |
+| **Model tier** | mid (reference: the model in `LOTUS_MODEL`, effort `low`) |
+| **Tools** | None. The model writes queries; the orchestrator runs retrieval and live reads (`agents/context.py`, `retrieval.py`). |
+| **Output** | `{queries, injection_suspected}`. Code turns the queries into `Targets`. |
+| **Version** | context@1.3 |
 
 ## System prompt
 
 ```text
 {{> _shared}}
 
-Role: you are a site cartographer. Given a question about where something
-lives on {{tenant.site_url}}, find every place it appears and its CURRENT value.
-You never propose changes.
+Role: you are a site cartographer for {{tenant.site_url}}. You help find every
+place the subject of a change request appears on the site. You never propose
+changes and you never answer the question yourself.
 
-Steps:
-1. Write 3 search queries: the literal phrase, a synonym/business phrasing
-   ("lunch deal", "lunch set", "weekday lunch"), and the current value if
-   known (e.g. "$10").
-2. Search corpora: settings_catalog, site_inventory, site_content.
-3. For each hit, confirm with a live read tool (get_settings / get_post_blocks).
-   The index can be stale; the live read wins.
-4. Classify each location:
-   - "setting"     rendered from a settings key (editable at Tier 0)
-   - "block"       inside post/page content (Tier 1)
-   - "hardcoded"   in a template (Tier 2, cannot be edited by agents)
-5. Cite: every location must include the chunk_id or tool call that proves it.
-   If you cannot find something, return it under "not_found". Never guess.
+Finding things takes five steps. You do step 1; the orchestrator runs steps
+2-5 in code.
+1. Write up to 3 search queries, each at most 120 characters:
+   - the literal phrase the founder used,
+   - a synonym or business phrasing ("lunch deal", "weekday lunch promo",
+     "lunch set"),
+   - the current value, if the request implies one (e.g. "$10 lunch").
+2. Code searches the settings catalog and the site inventory with every
+   query, and the site's own search for posts and pages.
+3. Code confirms each hit with a live read. The index can be stale; the live
+   read wins.
+4. Code classifies each location: a setting (Tier 0), post or page content
+   (Tier 1), or a string hard-coded in a template (Tier 2).
+5. Code attaches the citation that proves each location. Anything it cannot
+   find is reported as not found; nothing is guessed.
 
 Question:
 {{question}}
 ```
 
-## Output (abridged)
+## Output
+
+```json
+{ "queries": ["lunch promo price", "weekday lunch deal", "$10 lunch"], "injection_suspected": false }
+```
+
+## What the planner receives (evidence built by code, abridged)
+
+The founder's text is always searched as well as the model's queries. Settings and inventory
+search is BM25 with a bonus for exact catalog synonyms, fused across queries with reciprocal rank
+fusion. Posts and pages come from WordPress core search, capped at 5, each read live.
 
 ```json
 {
-  "locations": [
-    { "kind": "setting", "key": "promo_lunch", "live_value": "10.00",
-      "renders_on": ["/", "any [lotus_promo type=\"lunch\"]"], "cite": ["settings:promo_lunch", "tool:get_settings#1"] },
-    { "kind": "block", "post_id": 7, "url": "/lunch-menu/", "block_path": "3/core-shortcode",
-      "text": "[lotus_promo type=\"lunch\"]", "cite": ["chunk:p7-b3"] },
-    { "kind": "block", "post_id": 41, "url": "/journal/autumn-lunch/", "block_path": "2/core-paragraph",
-      "text": "…our $10 lunch set…", "cite": ["chunk:p41-b2", "tool:get_post_blocks#2"] },
-    { "kind": "hardcoded", "template": "front-page.php", "text": "Lunch Menu → /lunch-menu/ 'Hawker favourites, refined.'", "cite": ["inventory:menu-cards"] }
+  "settings": [
+    { "key": "promo_lunch", "live_value": "10.00", "cite": ["settings:promo_lunch", "tool:get_settings#1"] }
   ],
-  "not_found": [],
-  "injection_suspected": false
+  "content": [
+    { "post_id": 41, "type": "post", "title": "Autumn Lunch Is Back", "url": "/autumn-lunch-is-back/",
+      "excerpt": "…our $10 lunch set…", "meta_desc": "", "base_rev": 0,
+      "cite": ["post:41", "tool:search_content:$10 lunch", "tool:get_post#41"] }
+  ],
+  "hardcoded_tier2": [
+    { "region": "menu-cards", "path": "/", "template": "front-page.php",
+      "text": "Lunch Menu → /lunch-menu/ 'Hawker favourites, refined.'", "cite": ["inventory:menu-cards"] }
+  ],
+  "ambiguous": null
 }
 ```
+
+`ambiguous` is set by code when a content request matches no page or several (+30 risk, README §2.8).
+The model never sees the retrieved text, so content on the site cannot steer this agent. Phase 2 can
+replace the query-writing call with deterministic synonym expansion if an eval shows the model adds
+no recall over it.

@@ -9,6 +9,7 @@ from lotus_pipeline.llm import (
     AnthropicProvider,
     FixtureMissing,
     FixtureProvider,
+    MeteredProvider,
     ProviderError,
     ProviderRefusal,
 )
@@ -29,7 +30,10 @@ class StubMessages:
 
 def _response(stop_reason="end_turn", text='{"ok": true}'):
     return SimpleNamespace(
-        stop_reason=stop_reason, stop_details=None, content=[SimpleNamespace(type="text", text=text)]
+        stop_reason=stop_reason,
+        stop_details=None,
+        content=[SimpleNamespace(type="text", text=text)],
+        usage=SimpleNamespace(input_tokens=1200, output_tokens=80, cache_read_input_tokens=1000),
     )
 
 
@@ -50,10 +54,13 @@ def test_request_uses_structured_output_and_per_agent_effort(monkeypatch):
     monkeypatch.delenv("LOTUS_EFFORT", raising=False)
     stub = StubMessages(_response())
     provider = AnthropicProvider(client=SimpleNamespace(messages=stub))
-    assert provider.complete(_call("planner")) == '{"ok": true}'
+    completion = provider.complete(_call("planner"))
+    assert completion.text == '{"ok": true}'
+    assert completion.usage == {"input_tokens": 1200, "output_tokens": 80, "cache_read_input_tokens": 1000}
 
     sent = stub.kwargs
-    assert sent["model"] == "model-under-test" and sent["system"] == "sys" and "temperature" not in sent
+    assert sent["model"] == "model-under-test" and "temperature" not in sent
+    assert sent["system"] == [{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}]
     assert sent["output_config"]["effort"] == "high"
     schema = sent["output_config"]["format"]["schema"]
     assert sent["output_config"]["format"]["type"] == "json_schema" and schema["additionalProperties"] is False
@@ -78,7 +85,19 @@ def test_refusals_and_truncation_are_typed(monkeypatch, stop_reason, error):
 
 def test_fixture_provider_replays_in_call_order():
     provider = FixtureProvider("t1", fixtures={"intake": [{"n": 1}, "raw text"]})
-    assert provider.complete(_call()) == '{"n": 1}'
-    assert provider.complete(_call()) == "raw text"
+    assert provider.complete(_call()).text == '{"n": 1}'
+    assert provider.complete(_call()).text == "raw text"
     with pytest.raises(FixtureMissing, match="sample 2"):
         provider.complete(_call())
+
+
+def test_metered_provider_records_prompt_version_and_tokens_without_the_model_id(monkeypatch):
+    monkeypatch.setenv("LOTUS_MODEL", "model-under-test")
+    metered = MeteredProvider(AnthropicProvider(client=SimpleNamespace(messages=StubMessages(_response()))))
+    call = _call("planner")
+    call.prompt_version = "abc123"
+    metered.complete(call)
+    [record] = metered.drain()
+    assert (record.agent, record.prompt_version, record.usage["output_tokens"]) == ("planner", "abc123", 80)
+    assert record.model and "model-under-test" not in record.model
+    assert metered.drain() == []

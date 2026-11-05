@@ -13,11 +13,14 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from . import paths
 from .catalog import Catalog
+from .intents import check_intake
+from .schema import INTAKE_SCHEMA, validate
 
 _TOKEN = re.compile(r"[a-z0-9$]+(?:[.:][0-9]+)*")
 STOPWORDS = frozenset(
@@ -146,36 +149,43 @@ class Example:
     case_id: str
     input: str
     output: dict[str, Any]
+    now: str | None = None  # when the founder sent it: relative dates ("this Sunday") resolve against it
+
+    def prompt_input(self) -> str:
+        """The founder's message as the model sees it in a few-shot example, with its date if known."""
+        if not self.now:
+            return self.input
+        return f"(sent {datetime.fromisoformat(self.now):%a %d %b %Y}) {self.input}"
 
 
 class EpisodicMemory:
-    """Approved past requests, used as dynamic few-shot examples for A0 (kNN by BM25)."""
+    """Approved past requests, used as dynamic few-shot examples for A0 (kNN by BM25).
+
+    Seeded from episodic-seed.jsonl, which shares no request with the golden eval
+    set, and grown with every request that goes live. Each example must pass the
+    intake schema and checks, so the model is never shown an incomplete answer.
+    """
 
     def __init__(self, examples: list[Example]):
-        self.examples = {example.case_id: example for example in examples}
-        self._index = LexicalIndex([Document(id=e.case_id, text=e.input) for e in examples])
+        self.examples: dict[str, Example] = {}
+        for example in examples:
+            self.add(example)
 
     @classmethod
-    def from_golden(cls, path: Path | None = None) -> EpisodicMemory:
+    def from_seed(cls, path: Path | None = None) -> EpisodicMemory:
         examples = []
-        for line in Path(path or paths.golden_path()).read_text(encoding="utf-8").splitlines():
+        for line in Path(path or paths.episodic_seed_path()).read_text(encoding="utf-8").splitlines():
             if line.strip():
-                case = json.loads(line)
-                examples.append(Example(case["id"], case["input"], _intake_output(case)))
+                row = json.loads(line)
+                examples.append(Example(row["id"], row["input"], row["output"], row.get("now")))
         return cls(examples)
 
-    def nearest(self, text: str, k: int = 4, exclude: str | None = None) -> list[Example]:
-        hits = [doc_id for doc_id, _ in self._index.search(text, k + 1) if doc_id != exclude]
-        return [self.examples[doc_id] for doc_id in hits[:k]]
+    def add(self, example: Example) -> None:
+        errors = validate(example.output, INTAKE_SCHEMA) or check_intake(example.output)
+        if errors:
+            raise ValueError(f"few-shot example {example.case_id} is not a valid intake answer: {errors[:3]}")
+        self.examples[example.case_id] = example
+        self._index = LexicalIndex([Document(id=e.case_id, text=e.input) for e in self.examples.values()])
 
-
-def _intake_output(case: dict[str, Any]) -> dict[str, Any]:
-    expect = case["expect"]
-    request = {
-        "intent": expect["intent"],
-        "entities": expect.get("entities", {}),
-        "quotes": [case["input"]],
-        "missing": expect.get("missing", []),
-        "clarifying_question": expect.get("clarifying_question"),
-    }
-    return {"requests": [request], "injection_suspected": bool(expect.get("injection_suspected", False))}
+    def nearest(self, text: str, k: int = 4) -> list[Example]:
+        return [self.examples[doc_id] for doc_id, _ in self._index.search(text, k)]

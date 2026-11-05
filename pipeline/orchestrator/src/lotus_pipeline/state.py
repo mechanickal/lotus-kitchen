@@ -5,9 +5,11 @@ which rejects illegal edges and, in one transaction, updates the record,
 writes a checkpoint and appends an audit entry. Audit and checkpoint tables
 are append-only (enforced by triggers), so history cannot be rewritten.
 
-Two edges are added to the README diagram, both implied by its text:
-Publishing -> Planned (WordPress reported drift, nothing applied, re-plan) and
-Publishing -> AgencyReview (WordPress refused the publish, nothing applied).
+Three edges are added to the README diagram, all implied by its text:
+Publishing -> Planned (WordPress reported drift or an expired preview, nothing
+applied, re-plan or re-stage), Publishing -> AgencyReview (WordPress refused
+the publish) and Publishing -> FounderPreview (WordPress was busy or
+unreachable and reports nothing applied, so the founder gets a fresh link).
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ TRANSITIONS: dict[State, frozenset[State]] = {
     S.STAGED: frozenset({S.QA}),
     S.QA: frozenset({S.PLANNED, S.AGENCY_REVIEW, S.FOUNDER_PREVIEW}),
     S.FOUNDER_PREVIEW: frozenset({S.PLANNED, S.PUBLISHING, S.EXPIRED}),
-    S.PUBLISHING: frozenset({S.LIVE, S.ROLLED_BACK, S.PLANNED, S.AGENCY_REVIEW}),
+    S.PUBLISHING: frozenset({S.LIVE, S.ROLLED_BACK, S.PLANNED, S.AGENCY_REVIEW, S.FOUNDER_PREVIEW}),
     S.LIVE: frozenset({S.ROLLED_BACK}),
     S.ROLLED_BACK: frozenset(),
     S.CANCELLED: frozenset(),
@@ -107,6 +109,9 @@ class Record:
     qa_retries: int = 0
     founder_rejections: int = 0
     escalation: str | None = None
+    review_since: int | None = None  # when the current plan was handed to staff
+    publish_started_at: int | None = None
+    split_message: bool = False  # one of several requests in a single founder message
     live_at: int | None = None
 
     @property
@@ -159,6 +164,10 @@ CREATE TABLE IF NOT EXISTS used_approvals (
     jti TEXT PRIMARY KEY,
     exp INTEGER NOT NULL,
     used_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS processed_webhooks (
+    action_id TEXT PRIMARY KEY,
+    processed_at INTEGER NOT NULL
 );
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
     BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
@@ -258,6 +267,17 @@ class Store:
         try:
             with self._db:
                 self._db.execute("INSERT INTO used_approvals (jti, exp, used_at) VALUES (?, ?, ?)", (jti, exp, at))
+        except sqlite3.IntegrityError:
+            return False
+        return True
+
+    def claim_webhook_action(self, action_id: str, at: int) -> bool:
+        """Record a processed Trello action id. False if it was processed before (a replay)."""
+        try:
+            with self._db:
+                self._db.execute(
+                    "INSERT INTO processed_webhooks (action_id, processed_at) VALUES (?, ?)", (action_id, at)
+                )
         except sqlite3.IntegrityError:
             return False
         return True

@@ -49,6 +49,14 @@ def golden_path(tenant: str = DEFAULT_TENANT) -> Path:
     return rag_dir(tenant) / "golden-requests.jsonl"
 
 
+def brand_voice_path(tenant: str = DEFAULT_TENANT) -> Path:
+    return rag_dir(tenant) / "brand-voice.md"
+
+
+def episodic_seed_path(tenant: str = DEFAULT_TENANT) -> Path:
+    return rag_dir(tenant) / "episodic-seed.jsonl"
+
+
 def fixtures_dir() -> Path:
     override = os.environ.get(FIXTURES_ENV)
     return Path(override) if override else _PACKAGE_ROOT / "evals" / "fixtures"

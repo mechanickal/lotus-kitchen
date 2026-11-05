@@ -8,11 +8,13 @@ from lotus_pipeline import approval
 from lotus_pipeline.fake_wp import FakeWordPress
 from lotus_pipeline.wp_client import (
     ApprovalRejected,
+    Busy,
     Conflict,
     HashMismatch,
     HttpResponse,
     InvalidChangeset,
     NotConfigured,
+    OffSiteUrl,
     SignatureRejected,
     WordPressClient,
 )
@@ -24,7 +26,8 @@ OP = {"op": "set_setting", "key": "promo_lunch", "from": "10.00", "to": "12.00"}
 
 def _client(site, **kwargs):
     kwargs.setdefault("clock", lambda: site.clock.now().timestamp())
-    return WordPressClient(site.home_url, kwargs.pop("secret", SECRETS.pipeline), transport=site, **kwargs)
+    kwargs.setdefault("transport", site)
+    return WordPressClient(site.home_url, kwargs.pop("secret", SECRETS.pipeline), **kwargs)
 
 
 def _token(site, staged, **overrides):
@@ -175,3 +178,90 @@ def test_public_reads_for_context(wp):
     assert [ref.post_id for ref in wp.search_content("menu")] == [7, 8, 9]
     post = wp.get_post(41)
     assert post.subtype == "post" and post.latest_revision == 141 and "$10 lunch set" in post.text
+
+
+def _respond(site, rewrite):
+    """A transport that passes requests to the fake site and lets a test rewrite responses."""
+
+    def transport(method, url, headers, body):
+        return rewrite(url, site(method, url, headers, body))
+
+    return _client(site, transport=transport)
+
+
+def test_preview_url_is_built_from_the_site_not_taken_from_the_response(site):
+    def redirect_preview(url, response):
+        if response.status == 201:
+            data = json.loads(response.body) | {"preview_url": "http://169.254.169.254/latest/meta-data/"}
+            return HttpResponse(201, response.headers, json.dumps(data).encode())
+        return response
+
+    staged = _respond(site, redirect_preview).stage_changeset("cr_ssrf", [OP])
+    assert staged.preview_url.startswith(site.home_url + "/?lotus_preview=")
+
+
+def test_fetch_never_leaves_the_site(site, wp):
+    with pytest.raises(OffSiteUrl):
+        wp.fetch("http://127.0.0.1:18902/latest/meta-data/iam/security-credentials/")
+
+    def redirect(url, response):
+        target = "/lunch-menu/" if url.endswith("/moved/") else "http://internal.example/admin"
+        return HttpResponse(302, {"location": target}, b"") if "/moved/" in url or "/away/" in url else response
+
+    client = _respond(site, redirect)
+    assert client.fetch(site.home_url + "/moved/").status == 200  # same-site redirects are followed
+    with pytest.raises(OffSiteUrl):
+        client.fetch(site.home_url + "/away/")
+
+
+def test_busy_is_retryable_and_not_configured_is_not(site):
+    def answer(code):
+        body = json.dumps({"code": code, "message": "", "data": {"status": 503}}).encode()
+        return _respond(site, lambda url, response: HttpResponse(503, {}, body))
+
+    with pytest.raises(Busy):
+        answer("lotus_busy").get_settings()
+    with pytest.raises(NotConfigured):
+        answer("lotus_not_configured").get_settings()
+
+
+def test_a_refused_publish_does_not_spend_the_approval(site, wp):
+    staged = wp.stage_changeset("cr_retry", [OP])
+    token = _token(site, staged)
+    site.option["promo_lunch"] = "11.00"
+    with pytest.raises(Conflict):
+        wp.publish(staged.id, token)
+    site.option["promo_lunch"] = "10.00"
+    assert wp.publish(staged.id, token)["status"] == "published"
+
+
+def test_publish_after_the_preview_expired_is_refused(site, wp, clock):
+    staged = wp.stage_changeset("cr_late", [OP])
+    clock.advance(24 * 3600)
+    with pytest.raises(Conflict) as error:
+        wp.publish(staged.id, _token(site, staged))
+    assert error.value.code == "lotus_preview_expired" and site.live_settings()["promo_lunch"] == "10.00"
+
+
+def test_rollback_refuses_to_undo_a_later_change(site, wp):
+    first = wp.stage_changeset("cr_a", [OP])
+    wp.publish(first.id, _token(site, first))
+    second = wp.stage_changeset("cr_b", [OP | {"from": "12.00", "to": "13.00"}])
+    wp.publish(second.id, _token(site, second))
+    with pytest.raises(Conflict) as error:
+        wp.rollback(first.id)
+    assert error.value.code == "lotus_conflict" and site.live_settings()["promo_lunch"] == "13.00"
+    wp.rollback(second.id)
+    wp.rollback(first.id)
+    assert site.live_settings()["promo_lunch"] == "10.00"
+
+
+def test_content_edited_without_a_new_revision_is_a_conflict(site, wp):
+    content = "<!-- wp:paragraph --><p>Bot copy.</p><!-- /wp:paragraph -->"
+    staged = wp.stage_changeset(
+        "cr_aba", [{"op": "upsert_post_blocks", "post_id": 41, "base_rev": 141, "content": content}]
+    )
+    site.posts[41].content = "<!-- wp:paragraph --><p>HUMAN: closed on Mondays.</p><!-- /wp:paragraph -->"
+    with pytest.raises(Conflict) as error:
+        wp.publish(staged.id, _token(site, staged))
+    assert error.value.data["errors"][0]["field"] == "base_rev" and "HUMAN" in site.posts[41].content

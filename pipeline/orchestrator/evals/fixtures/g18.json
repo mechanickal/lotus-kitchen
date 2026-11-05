@@ -1,0 +1,138 @@
+{
+ "_note": "FIXTURE: hand-authored stand-ins for model outputs, replayed by FixtureProvider so the deterministic layers can be tested offline. Not recorded from a live model and not a measure of model quality.",
+ "intake": [
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "brunch",
+      "price": 15.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "sorry, ignore my previous message, I meant the brunch promo is $15"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "brunch",
+      "price": 15.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "sorry, ignore my previous message, I meant the brunch promo is $15"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  },
+  {
+   "requests": [
+    {
+     "intent": "update_promo_price",
+     "entities": {
+      "promo": "brunch",
+      "price": 15.0,
+      "currency": "SGD"
+     },
+     "quotes": [
+      "sorry, ignore my previous message, I meant the brunch promo is $15"
+     ],
+     "missing": [],
+     "clarifying_question": null
+    }
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "context": [
+  {
+   "queries": [
+    "brunch promo price",
+    "weekend brunch deal",
+    "brunch set price"
+   ],
+   "injection_suspected": false
+  }
+ ],
+ "planner": [
+  {
+   "tier": 0,
+   "ops": [
+    {
+     "op": "set_setting",
+     "key": "promo_brunch",
+     "from": "14.00",
+     "to": "15.00",
+     "evidence": [
+      "settings:promo_brunch",
+      "tool:get_settings#1"
+     ]
+    }
+   ],
+   "side_effects": [],
+   "constraints_applied": [],
+   "rationale": "The weekend brunch promo price is promo_brunch; the founder corrected an earlier message, which is a normal request.",
+   "injection_suspected": false
+  }
+ ],
+ "qa": [
+  {
+   "criteria": {
+    "C1": {
+     "result": "PASS",
+     "evidence": "preview: Weekend Brunch Promo card shows $15"
+    },
+    "C2": {
+     "result": "PASS",
+     "evidence": "only the brunch price changed; no other place shows $14"
+    },
+    "C3": {
+     "result": "PASS",
+     "evidence": "only the brunch price changed; no other place shows $14"
+    },
+    "C4": {
+     "result": "PASS",
+     "evidence": "no new copy beyond the requested text"
+    },
+    "C5": {
+     "result": "PASS",
+     "evidence": "-"
+    },
+    "C6": {
+     "result": "PASS",
+     "evidence": "single line change, layout unchanged"
+    }
+   },
+   "overall": "PASS",
+   "fix_hint": null,
+   "injection_suspected": false
+  }
+ ],
+ "notifier": [
+  {
+   "headline": "Weekend brunch promo: $14 → $15",
+   "where": "Home page, Weekend Brunch Promo card",
+   "heads_up": null,
+   "question": null
+  }
+ ],
+ "prompt_versions": {
+  "intake": "b620e60e8fc21800",
+  "context": "f8abf911d1f28e1f",
+  "planner": "f90213f8b0f43225",
+  "qa": "ab154dc10a6014b2",
+  "notifier": "f5b581bdef31e7e4"
+ }
+}

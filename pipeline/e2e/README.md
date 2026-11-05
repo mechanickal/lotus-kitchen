@@ -45,5 +45,6 @@ Found by sending the same 85 requests to the real plugin and to the orchestrator
 5. **The dev seed did not match `fake_wp`**, so fixtures citing post IDs (g12: pages 7, 8, 9) targeted the wrong pages
    on a real site. The dev install now seeds the same IDs, slugs, titles and meta, and the baseline step checks it.
 6. Smaller: `fake_wp` reported `schema_version` 1.0.0 (the plugin reports the catalog's 1.1.0), sent 409s without
-   `data.errors`, and only spent an approval `jti` on success (the plugin spends it once verified). The CLI treated a real
+   `data.errors`, and spent an approval `jti` at a different point from the plugin (both now spend it only when the
+   change is about to be applied, so a busy lock, a conflict or an expired preview leaves the approval usable). The CLI treated a real
    site as a brand-new tenant (+20 risk) while the fake site was an established one; both now use the same demo tenant.

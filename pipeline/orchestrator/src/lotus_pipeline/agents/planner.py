@@ -3,8 +3,9 @@
 The ReAct tool loop described in a1-planner.md is collapsed into
 plan-and-execute here: the orchestrator runs the Context agent first and hands
 the planner its evidence in one call. The planner still cannot invent targets:
-`validate_plan` rejects ops outside the catalog, posts the Context agent did not
-find, and ops without evidence, and the planner gets one repair round.
+`validate_plan` rejects ops outside the catalog or the request's intent,
+settings and posts the Context agent did not find, and ops without evidence,
+and the planner gets one repair round.
 """
 
 from __future__ import annotations
@@ -47,10 +48,16 @@ class PlannerAgent:
         )
 
         def check(data: dict) -> list[str]:
-            return validate_plan(from_dict(Plan, data), self._catalog, targets)
+            return validate_plan(from_dict(Plan, data), self._catalog, targets, request)
 
         result = structured_call(
-            self._provider, agent="planner", system=system, user=user, schema=PLAN_SCHEMA, check=check
+            self._provider,
+            agent="planner",
+            system=system,
+            user=user,
+            schema=PLAN_SCHEMA,
+            check=check,
+            prompt_version=self._prompts.version("a1-planner"),
         )
         return from_dict(Plan, result.data), result.repaired
 

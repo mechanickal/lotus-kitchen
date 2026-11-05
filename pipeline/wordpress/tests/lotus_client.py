@@ -136,11 +136,16 @@ class LotusClient:
         *,
         signed: bool = True,
         raw_body: bytes | None = None,
+        query: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
         **signing: Any,
     ) -> Response:
-        """`signing` overrides signature inputs: timestamp, nonce, key_id, secret, signed_body, signed_route."""
+        """`signing` overrides signature inputs: timestamp, nonce, key_id, secret, signed_body, signed_route.
+
+        `query` adds (unsigned) query parameters and `headers` extra request headers, for tampering tests.
+        """
         body = raw_body if raw_body is not None else (b"" if payload is None else json.dumps(payload).encode())
-        headers = {"Content-Type": "application/json"} if body else {}
+        headers = ({"Content-Type": "application/json"} if body else {}) | (headers or {})
         if signed:
             headers |= signature_headers(
                 signing.get("secret", self.secret),
@@ -151,7 +156,10 @@ class LotusClient:
                 nonce=signing.get("nonce"),
                 key_id=signing.get("key_id", KEY_ID),
             )
-        return http(method, self.url_for(route), body, headers)
+        url = self.url_for(route)
+        if query:
+            url += ("&" if "?" in url else "?") + urllib.parse.urlencode(query)
+        return http(method, url, body, headers)
 
     def get_settings(self) -> Response:
         return self.request("GET", "/lotus/v1/settings")

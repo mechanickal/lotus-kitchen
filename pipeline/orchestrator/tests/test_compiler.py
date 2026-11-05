@@ -3,7 +3,7 @@ import pytest
 from lotus_pipeline.blocks import BlockError, serialize_blocks, validate_markup
 from lotus_pipeline.canonical import changeset_sha256
 from lotus_pipeline.compiler import CompileError, NeedsHuman, compile_plan, validate_plan
-from lotus_pipeline.models import ContentTarget, Plan, PlanOp, Targets
+from lotus_pipeline.models import ChangeRequest, ContentTarget, Plan, PlanOp, SettingTarget, Targets
 
 
 def _plan(*ops, tier=0):
@@ -45,23 +45,21 @@ def test_ops_lotus_v1_cannot_stage_need_a_human(catalog, wp, kind):
         compile_plan(_plan(PlanOp(op=kind, evidence=["x"]), tier=1), catalog, wp.get_settings(), wp)
 
 
-def test_post_meta_and_blocks_read_live_post_state(catalog, wp):
+def test_post_meta_reads_live_post_state(catalog, wp):
     meta = PlanOp(
         op="set_post_meta", post_id=7, key="lotus_meta_desc", to="Autumn lunch at Lotus Kitchen.", evidence=["post:7"]
     )
-    blocks = PlanOp(
-        op="upsert_post_blocks",
-        post_id=41,
-        blocks=[
-            {"name": "core/paragraph", "text": "Lunch is back."},
-            {"name": "core/shortcode", "text": '[lotus_promo type="lunch"]'},
-        ],
-        evidence=["post:41"],
-    )
-    compiled = compile_plan(_plan(meta, blocks, tier=1), catalog, wp.get_settings(), wp)
+    compiled = compile_plan(_plan(meta, tier=1), catalog, wp.get_settings(), wp)
     assert compiled.ops[0]["from"] == "Weekday lunch at Lotus Kitchen on Orchard Road: hawker favourites, refined."
-    assert compiled.ops[1]["base_rev"] == 141
-    assert compiled.ops[1]["content"].startswith("<!-- wp:paragraph --><p>Lunch is back.</p>")
+
+
+def test_whole_post_rewrites_are_held_for_staff(catalog, wp):
+    # The planner only sees a short excerpt of a post, so it must never replace the whole post.
+    blocks = PlanOp(
+        op="upsert_post_blocks", post_id=41, blocks=[{"name": "core/paragraph", "text": "x"}], evidence=["post:41"]
+    )
+    with pytest.raises(NeedsHuman, match="agency team"):
+        compile_plan(_plan(blocks, tier=1), catalog, wp.get_settings(), wp)
 
 
 def test_meta_description_limits(catalog, wp):
@@ -86,11 +84,33 @@ def test_validate_plan_enforces_evidence_and_known_targets(catalog):
             PlanOp(op="set_post_meta", post_id=99, key="lotus_meta_desc", to="x", evidence=["post:99"]),
         ],
     )
-    issues = "\n".join(validate_plan(plan, catalog, targets))
+    targets.settings = [SettingTarget("promo_lunch", "10.00", 1, ["settings:promo_lunch"])]
+    issues = "\n".join(validate_plan(plan, catalog, targets, ChangeRequest("update_promo_price")))
     assert "no evidence, no op" in issues and "must cite settings:promo_lunch" in issues
     assert "'admin_email' is not a live catalog setting" in issues
     assert "99 was not found by the context agent" in issues
+    assert "set_post_meta is not part of a update_promo_price request" in issues
     assert "plan says 0 but its ops need tier 1" in issues
+
+
+def test_settings_must_come_from_retrieval_and_fit_the_request(catalog):
+    targets = Targets(queries=["q"], settings=[SettingTarget("promo_lunch", "10.00", 1, ["settings:promo_lunch"])])
+    request = ChangeRequest("update_promo_price")
+    hidden = PlanOp(op="set_setting", key="hero_title", to="HACKED", evidence=["settings:hero_title"])
+    issues = "\n".join(validate_plan(_plan(hidden), catalog, targets, request))
+    assert "hero_title was not found by the context agent" in issues
+    targets.settings.append(SettingTarget("hero_title", "Autumn Feast", 2, ["settings:hero_title"]))
+    issues = "\n".join(validate_plan(_plan(hidden), catalog, targets, request))
+    assert "hero_title is not part of a update_promo_price request" in issues
+
+
+def test_a_new_closure_notice_must_say_its_last_day(catalog):
+    targets = Targets(queries=["q"], settings=[SettingTarget("closure", "", 1, ["settings:closure"])])
+    notice = PlanOp(op="set_setting", key="closure", to="Closed for renovation.", evidence=["settings:closure"])
+    issues = "\n".join(validate_plan(_plan(notice), catalog, targets, ChangeRequest("set_closure_notice")))
+    assert "needs a closure_until op" in issues
+    cleared = PlanOp(op="set_setting", key="closure", to="", evidence=["settings:closure"])
+    assert validate_plan(_plan(cleared), catalog, targets, ChangeRequest("clear_closure_notice")) == []
 
 
 def test_serialized_blocks_pass_the_markup_validator():
@@ -142,3 +162,33 @@ def test_serializer_refuses_unsafe_blocks(block):
 )
 def test_markup_validator_rejects_contract_violations(markup, reason):
     assert reason in validate_markup(markup)
+
+
+@pytest.mark.parametrize(
+    "markup, reason",
+    [
+        (
+            "<!-- wp:paragraph --><p><div><h1>FREE</h1><textarea></textarea></div></p><!-- /wp:paragraph -->",
+            "tag_not_allowed:div",
+        ),
+        ("<!-- wp:separator --><h2>Sale</h2><!-- /wp:separator -->", "tag_not_allowed:h2"),
+        ('<!-- wp:paragraph --><p>Hi [gallery ids="1"]</p><!-- /wp:paragraph -->', "shortcode_not_allowed"),
+        ("<!-- wp:shortcode -->[embed]https://evil.example/x[/embed]<!-- /wp:shortcode -->", "shortcode_not_allowed"),
+        (
+            '<!-- wp:paragraph --><p><a href="https://evil.example/login">Re-confirm</a></p><!-- /wp:paragraph -->',
+            "url_not_allowed",
+        ),
+        (
+            '<!-- wp:paragraph {"className":"screen-reader-text"} --><p>x</p><!-- /wp:paragraph -->',
+            "block_attribute_not_allowed:className",
+        ),
+        ('<!-- wp:paragraph --><p class="screen-reader-text">hidden</p><!-- /wp:paragraph -->', "class_not_allowed"),
+    ],
+)
+def test_markup_follows_the_plugin_block_policy(markup, reason):
+    assert reason in validate_markup(markup)
+
+
+def test_planner_text_never_becomes_a_shortcode():
+    markup = serialize_blocks([{"name": "core/paragraph", "text": 'Hi [gallery ids="1"] [contact-form-7 id="9"]'}])
+    assert "[" not in markup and "&#91;gallery" in markup and validate_markup(markup) == []

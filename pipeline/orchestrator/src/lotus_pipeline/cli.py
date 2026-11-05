@@ -125,7 +125,6 @@ class Session:
             clock=self.clock,
             projector=self.board,
             on_event=_print_event,
-            exclude_example=self.case,
         )
 
     def _provider(self) -> Provider:

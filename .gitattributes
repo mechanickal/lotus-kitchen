@@ -1,0 +1,7 @@
+# The theme lives at the repository root. A theme package built with `git archive`
+# (see pipeline/wordpress/README.md) leaves out everything that is not the theme:
+# the pipeline code, its tests and dev scripts, and the architecture docs and evidence.
+/pipeline export-ignore
+/docs export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
