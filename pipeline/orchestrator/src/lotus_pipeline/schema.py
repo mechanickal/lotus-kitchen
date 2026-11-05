@@ -66,14 +66,18 @@ INTAKE_SCHEMA = _obj(
     }
 )
 
-# What the model is asked to produce for intake. The structured-output API allows at most 16
-# union-typed parameters per schema, and INTAKE_SCHEMA has one per entity, so the model sends every
-# entity as an optional plain string (omitted when unknown); normalize_intake() turns numeric
-# entities back into numbers before INTAKE_SCHEMA and check_intake validate the result.
+# What the model is asked to produce for intake. Union-typed and optional properties both make the
+# API's structured-output compilation expensive (unions are capped at 16 per schema, and a schema with
+# ~two dozen optional properties did not return at all), and INTAKE_SCHEMA has one of each per entity.
+# So the model sends entities as a list of {name, value} string pairs and "no question" as "", with
+# every property required; normalize_intake() rebuilds the INTAKE_SCHEMA shape before validation.
 INTAKE_API_SCHEMA = copy.deepcopy(INTAKE_SCHEMA)
-INTAKE_API_SCHEMA["properties"]["requests"]["items"]["properties"]["entities"] = _obj(
-    {name: STR for name in ENTITY_NAMES}, required=[]
-)
+_INTAKE_API_ITEM = INTAKE_API_SCHEMA["properties"]["requests"]["items"]["properties"]
+_INTAKE_API_ITEM["entities"] = {
+    "type": "array",
+    "items": _obj({"name": {"type": "string", "enum": list(ENTITY_NAMES)}, "value": STR}),
+}
+_INTAKE_API_ITEM["clarifying_question"] = STR
 
 CONTEXT_SCHEMA = _obj(
     {

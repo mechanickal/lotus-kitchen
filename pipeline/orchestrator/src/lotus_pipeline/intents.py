@@ -103,15 +103,26 @@ _NUMBER_TEXT = re.compile(r"(?:S?\$|SGD)?\s*(\d{1,6}(?:,\d{3})*(?:\.\d+)?)")
 
 
 def normalize_intake(data: Any) -> Any:
-    """Turn numeric entities sent as text ("12", "$9.90") into numbers; leave everything else alone.
+    """Rebuild the INTAKE_SCHEMA shape from an INTAKE_API_SCHEMA answer; leave anything else alone.
 
-    The model answers against INTAKE_API_SCHEMA, where every entity is a string. Text that is not a
-    clean number is left as is, so check_intake reports it and the repair round asks again.
+    The API answer lists entities as {name, value} string pairs and uses "" for "no clarifying
+    question". Pairs become an {name: value} object (blank values dropped), "" becomes None, and
+    numeric entities sent as text ("12", "$9.90") become numbers. Text that is not a clean number
+    is left as is, so check_intake reports it and the repair round asks again.
     """
     if not isinstance(data, dict) or not isinstance(data.get("requests"), list):
         return data
     for request in data["requests"]:
-        if not isinstance(request, dict) or not isinstance(request.get("entities"), dict):
+        if not isinstance(request, dict):
+            continue
+        pairs = request.get("entities")
+        if isinstance(pairs, list) and all(isinstance(p, dict) and {"name", "value"} <= set(p) for p in pairs):
+            request["entities"] = {
+                p["name"]: p["value"] for p in pairs if not (isinstance(p["value"], str) and not p["value"].strip())
+            }
+        if request.get("clarifying_question") == "":
+            request["clarifying_question"] = None
+        if not isinstance(request.get("entities"), dict):
             continue
         spec = INTENTS.get(request.get("intent"), {})
         for name, value in request["entities"].items():
