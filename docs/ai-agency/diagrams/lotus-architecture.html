@@ -1,0 +1,212 @@
+<title>Lotus Pipeline Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one fixed-coordinate SVG of layered bands plus a control column, scaled to the page width. */
+:root {
+  --page: #f6f7fa; --band: #edf1f8; --band-edge: #e1e7f1; --box: #ffffff; --box-edge: #8fa3c4;
+  --ink: #141b2b; --muted: #4f5b70; --dark: #1b2436; --dark-ink: #ffffff; --dark-muted: #c9d2e3;
+  --line: #5b6b86; --ctl: #b8461b; --ctl-fill: #fdf3ec; --ctl-edge: #e3b293; --ctl-box: #ffffff;
+  --display: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif; --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #0f131b; --band: #161c28; --band-edge: #222b3b; --box: #1c2433; --box-edge: #4c6189;
+  --ink: #e8edf6; --muted: #a3afc4; --dark: #2c3a57; --dark-ink: #ffffff; --dark-muted: #cfd8ea;
+  --line: #8b9ab5; --ctl: #f08a5d; --ctl-fill: #24180f; --ctl-edge: #7a4a2e; --ctl-box: #1f1a17; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --page: #0f131b; --band: #161c28; --band-edge: #222b3b; --box: #1c2433; --box-edge: #4c6189;
+  --ink: #e8edf6; --muted: #a3afc4; --dark: #2c3a57; --dark-ink: #ffffff; --dark-muted: #cfd8ea;
+  --line: #8b9ab5; --ctl: #f08a5d; --ctl-fill: #24180f; --ctl-edge: #7a4a2e; --ctl-box: #1f1a17; color-scheme: dark; }
+body { background: var(--page); color: var(--ink); font-family: var(--body); }
+.wrap { padding-block: 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.scroll { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 960px; max-width: 1600px; height: auto; margin: 0 auto; }
+.h1 { font: 800 40px var(--display); fill: var(--ink); letter-spacing: -0.5px; }
+.lede { font: 400 17px var(--body); fill: var(--muted); }
+.band { fill: var(--band); stroke: var(--band-edge); }
+.blabel { font: 700 12.5px var(--body); fill: var(--ink); letter-spacing: 1.4px; }
+.bsub { font: 400 12.5px var(--body); fill: var(--muted); }
+.box { fill: var(--box); stroke: var(--box-edge); stroke-width: 1.2; }
+.dashed { stroke-dasharray: 5 4; }
+.dark { fill: var(--dark); stroke: var(--dark); }
+.ctl { fill: var(--ctl-box); stroke: var(--ctl-edge); stroke-width: 1.2; }
+.col { fill: var(--ctl-fill); stroke: var(--ctl-edge); stroke-dasharray: 5 4; }
+.clabel { font: 700 12.5px var(--body); fill: var(--ctl); letter-spacing: 1.4px; }
+.t-title { font: 700 15.5px var(--display); fill: var(--ink); }
+.b-body { font: 400 12.8px var(--body); fill: var(--muted); }
+.t-dark { font: 700 15.5px var(--display); fill: var(--dark-ink); }
+.b-dark { font: 400 12.8px var(--body); fill: var(--dark-muted); }
+.a-flow { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.a-ctl { fill: none; stroke: var(--ctl); stroke-width: 1.6; }
+.mk-flow { fill: var(--line); } .mk-ctl { fill: var(--ctl); }
+.alabel-flow { font: 400 12.5px var(--body); fill: var(--muted); }
+.alabel-ctl { font: 500 12.5px var(--body); fill: var(--ctl); }
+.note { fill: var(--box); stroke: var(--band-edge); }
+.ntitle { font: 700 13.5px var(--body); fill: var(--ink); }
+.nbody { font: 400 13.5px var(--body); fill: var(--muted); }
+</style>
+<div class="wrap"><div class="scroll">
+<svg viewBox="0 0 1600 1540" role="img" aria-label="Lotus Pipeline system architecture: founder request flows through the orchestrator, AI agents and deterministic core, then risk routing, QA, founder approval and protected publishing to WordPress.">
+<defs>
+<marker id="m-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-flow"/></marker>
+<marker id="m-ctl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ctl"/></marker>
+</defs>
+<text x="64" y="92" class="h1" text-anchor="start">Lotus Pipeline System Architecture</text>
+<text x="64" y="128" class="lede" text-anchor="start">AI-assisted WordPress updates for SME founders. Agents propose, deterministic code validates, the founder approves,</text>
+<text x="64" y="150" class="lede" text-anchor="start">and only a publisher with no AI in it writes to the live site.</text>
+<rect x="64" y="184" width="1152" height="136" rx="14" class="band"/>
+<text x="88" y="212" class="blabel" text-anchor="start">INTERFACE</text>
+<text x="88" y="230" class="bsub" text-anchor="start">who talks to the system</text>
+<rect x="64" y="360" width="1152" height="136" rx="14" class="band"/>
+<text x="88" y="388" class="blabel" text-anchor="start">ORCHESTRATION</text>
+<text x="88" y="406" class="bsub" text-anchor="start">durable lifecycle</text>
+<rect x="64" y="536" width="1152" height="136" rx="14" class="band"/>
+<text x="88" y="564" class="blabel" text-anchor="start">AI AGENTS</text>
+<text x="88" y="582" class="bsub" text-anchor="start">structured JSON only,</text>
+<text x="88" y="598" class="bsub" text-anchor="start">spotlighted inputs,</text>
+<text x="88" y="614" class="bsub" text-anchor="start">versioned prompts</text>
+<rect x="64" y="712" width="1152" height="136" rx="14" class="band"/>
+<text x="88" y="740" class="blabel" text-anchor="start">CORE LOGIC</text>
+<text x="88" y="758" class="bsub" text-anchor="start">deterministic,</text>
+<text x="88" y="774" class="bsub" text-anchor="start">no AI</text>
+<rect x="64" y="888" width="1152" height="136" rx="14" class="band"/>
+<text x="88" y="916" class="blabel" text-anchor="start">DATA</text>
+<text x="88" y="934" class="bsub" text-anchor="start">knowledge + evals</text>
+<rect x="64" y="1064" width="1152" height="272" rx="14" class="band"/>
+<text x="88" y="1092" class="blabel" text-anchor="start">WORDPRESS</text>
+<text x="88" y="1110" class="bsub" text-anchor="start">client website</text>
+<rect x="1248" y="664" width="288" height="672" rx="14" class="col"/>
+<text x="1272" y="694" class="clabel" text-anchor="start">CONTROL &amp; SECURITY</text>
+<rect x="240" y="208" width="176" height="88" rx="9" class="dark"/>
+<text x="328.0" y="239.0" class="t-dark" text-anchor="middle">SME founder</text>
+<text x="328.0" y="261.0" class="b-dark" text-anchor="middle">types a change in plain</text>
+<text x="328.0" y="279.0" class="b-dark" text-anchor="middle">English</text>
+<rect x="472" y="208" width="280" height="88" rx="9" class="box"/>
+<text x="612.0" y="239.0" class="t-title" text-anchor="middle">Founder channel</text>
+<text x="612.0" y="261.0" class="b-body" text-anchor="middle">guided demo + CLI today</text>
+<text x="612.0" y="279.0" class="b-body" text-anchor="middle">chat / WhatsApp gateway planned</text>
+<rect x="808" y="208" width="192" height="88" rx="9" class="box dashed"/>
+<text x="904.0" y="239.0" class="t-title" text-anchor="middle">Trello board</text>
+<text x="904.0" y="261.0" class="b-body" text-anchor="middle">state shown as cards,</text>
+<text x="904.0" y="279.0" class="b-body" text-anchor="middle">signed staff commands</text>
+<rect x="1040" y="208" width="152" height="88" rx="9" class="dark"/>
+<text x="1116.0" y="248.0" class="t-dark" text-anchor="middle">Agency staff</text>
+<text x="1116.0" y="270.0" class="b-dark" text-anchor="middle">review risky changes</text>
+<path d="M416,252 L466,252" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="441" y="240" class="alabel-flow" text-anchor="middle">request</text>
+<path d="M1040,252 L1006,252" class="a-flow" marker-end="url(#m-flow)"/>
+<rect x="472" y="384" width="456" height="88" rx="9" class="box"/>
+<text x="700.0" y="415.0" class="t-title" text-anchor="middle">Orchestrator: change-request state machine</text>
+<text x="700.0" y="437.0" class="b-body" text-anchor="middle">Python, explicit legal transitions, idempotent intake, rework</text>
+<text x="700.0" y="455.0" class="b-body" text-anchor="middle">cap of 2, maps 1:1 onto LangGraph</text>
+<rect x="984" y="384" width="208" height="88" rx="9" class="box"/>
+<text x="1088.0" y="406.0" class="t-title" text-anchor="middle">State store</text>
+<text x="1088.0" y="428.0" class="b-body" text-anchor="middle">SQLite checkpoints + append-</text>
+<text x="1088.0" y="446.0" class="b-body" text-anchor="middle">only audit (Postgres + RLS</text>
+<text x="1088.0" y="464.0" class="b-body" text-anchor="middle">planned)</text>
+<path d="M928,428 L978,428" class="a-flow" marker-end="url(#m-flow)"/>
+<path d="M560,296 L560,378" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="552" y="342" class="alabel-flow" text-anchor="end">change request</text>
+<path d="M680,384 L680,302" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="690" y="342" class="alabel-flow" text-anchor="start">message + preview link</text>
+<path d="M860,384 L860,302" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="870" y="342" class="alabel-flow" text-anchor="start">card moves</text>
+<rect x="240" y="560" width="216" height="88" rx="9" class="box"/>
+<text x="348.0" y="591.0" class="t-title" text-anchor="middle">Intake agent</text>
+<text x="348.0" y="613.0" class="b-body" text-anchor="middle">intent + values, 3-sample</text>
+<text x="348.0" y="631.0" class="b-body" text-anchor="middle">vote, asks when unsure</text>
+<rect x="504" y="560" width="216" height="88" rx="9" class="box"/>
+<text x="612.0" y="591.0" class="t-title" text-anchor="middle">Context agent</text>
+<text x="612.0" y="613.0" class="b-body" text-anchor="middle">finds where things live,</text>
+<text x="612.0" y="631.0" class="b-body" text-anchor="middle">current values, cites evidence</text>
+<rect x="768" y="560" width="216" height="88" rx="9" class="box"/>
+<text x="876.0" y="591.0" class="t-title" text-anchor="middle">Planner agent</text>
+<text x="876.0" y="613.0" class="b-body" text-anchor="middle">smallest safe change as typed</text>
+<text x="876.0" y="631.0" class="b-body" text-anchor="middle">ops, flags side effects</text>
+<path d="M600,472 L600,516 L348,516 L348,554" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="470" y="508" class="alabel-flow" text-anchor="middle">dispatch</text>
+<path d="M456,604 L498,604" class="a-flow" marker-end="url(#m-flow)"/>
+<path d="M720,604 L762,604" class="a-flow" marker-end="url(#m-flow)"/>
+<rect x="240" y="736" width="216" height="88" rx="9" class="box"/>
+<text x="348.0" y="767.0" class="t-title" text-anchor="middle">Model provider</text>
+<text x="348.0" y="789.0" class="b-body" text-anchor="middle">Claude API (e.g. Haiku 5.5)</text>
+<text x="348.0" y="807.0" class="b-body" text-anchor="middle">or offline fixture replay</text>
+<rect x="504" y="736" width="216" height="88" rx="9" class="box"/>
+<text x="612.0" y="767.0" class="t-title" text-anchor="middle">Signed WP client</text>
+<text x="612.0" y="789.0" class="b-body" text-anchor="middle">HMAC-signed requests, nonce,</text>
+<text x="612.0" y="807.0" class="b-body" text-anchor="middle">checks the changeset hash</text>
+<rect x="768" y="736" width="216" height="88" rx="9" class="box"/>
+<text x="876.0" y="758.0" class="t-title" text-anchor="middle">Compiler + validation</text>
+<text x="876.0" y="780.0" class="b-body" text-anchor="middle">checks ops against the</text>
+<text x="876.0" y="798.0" class="b-body" text-anchor="middle">settings catalog, canonical</text>
+<text x="876.0" y="816.0" class="b-body" text-anchor="middle">SHA-256</text>
+<path d="M312,736 L312,654" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="320" y="700" class="alabel-flow" text-anchor="start">structured JSON</text>
+<path d="M660,648 L660,730" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="668" y="700" class="alabel-flow" text-anchor="start">live reads</text>
+<path d="M876,648 L876,730" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="884" y="700" class="alabel-flow" text-anchor="start">typed ops</text>
+<path d="M768,780 L726,780" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="747" y="772" class="alabel-flow" text-anchor="middle">stage</text>
+<rect x="240" y="912" width="280" height="88" rx="9" class="box"/>
+<text x="380.0" y="934.0" class="t-title" text-anchor="middle">Business knowledge (RAG)</text>
+<text x="380.0" y="956.0" class="b-body" text-anchor="middle">settings catalog, site inventory, brand</text>
+<text x="380.0" y="974.0" class="b-body" text-anchor="middle">kit, past requests; BM25 + synonyms</text>
+<text x="380.0" y="992.0" class="b-body" text-anchor="middle">(pgvector planned)</text>
+<rect x="768" y="912" width="280" height="88" rx="9" class="box"/>
+<text x="908.0" y="943.0" class="t-title" text-anchor="middle">Prompts + golden set</text>
+<text x="908.0" y="965.0" class="b-body" text-anchor="middle">6 versioned prompt templates, 18 golden</text>
+<text x="908.0" y="983.0" class="b-body" text-anchor="middle">requests, hash-stamped fixtures</text>
+<path d="M480,912 L480,690 L560,690 L560,654" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="488" y="868" class="alabel-flow" text-anchor="start">top-k facts</text>
+<rect x="240" y="1188" width="232" height="112" rx="9" class="box"/>
+<text x="356.0" y="1231.0" class="t-title" text-anchor="middle">Lotus Kitchen site</text>
+<text x="356.0" y="1253.0" class="b-body" text-anchor="middle">WordPress 7.1.4 + theme; prices,</text>
+<text x="356.0" y="1271.0" class="b-body" text-anchor="middle">hours, hero driven by settings</text>
+<rect x="520" y="1188" width="536" height="112" rx="9" class="box"/>
+<text x="788.0" y="1231.0" class="t-title" text-anchor="middle">lotus/v1 plugin</text>
+<text x="788.0" y="1253.0" class="b-body" text-anchor="middle">signed API as low-privilege lotus_bot, staged changesets, private preview</text>
+<text x="788.0" y="1271.0" class="b-body" text-anchor="middle">tokens, hash-bound publish, rollback, settings lock, tamper alerts</text>
+<path d="M612,824 L612,1182" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="620" y="1060" class="alabel-flow" text-anchor="start">signed REST</text>
+<path d="M520,1244 L478,1244" class="a-flow" marker-end="url(#m-flow)"/>
+<rect x="1280" y="728" width="224" height="88" rx="9" class="ctl"/>
+<text x="1392.0" y="759.0" class="t-title" text-anchor="middle">Risk router</text>
+<text x="1392.0" y="781.0" class="b-body" text-anchor="middle">deterministic score; 50+ or</text>
+<text x="1392.0" y="799.0" class="b-body" text-anchor="middle">Tier 2 goes to staff</text>
+<rect x="1280" y="884" width="224" height="88" rx="9" class="ctl"/>
+<text x="1392.0" y="915.0" class="t-title" text-anchor="middle">QA on the preview</text>
+<text x="1392.0" y="937.0" class="b-body" text-anchor="middle">checks D1 to D5 + LLM judge</text>
+<text x="1392.0" y="955.0" class="b-body" text-anchor="middle">with a rubric</text>
+<rect x="1280" y="1040" width="224" height="88" rx="9" class="ctl"/>
+<text x="1392.0" y="1071.0" class="t-title" text-anchor="middle">Founder approval</text>
+<text x="1392.0" y="1093.0" class="b-body" text-anchor="middle">reviews the preview; token</text>
+<text x="1392.0" y="1111.0" class="b-body" text-anchor="middle">bound to the changeset hash</text>
+<rect x="1280" y="1196" width="224" height="88" rx="9" class="ctl"/>
+<text x="1392.0" y="1227.0" class="t-title" text-anchor="middle">Protected publishing</text>
+<text x="1392.0" y="1249.0" class="b-body" text-anchor="middle">no AI; smoke test, auto</text>
+<text x="1392.0" y="1267.0" class="b-body" text-anchor="middle">rollback, one-click undo</text>
+<path d="M984,780 L1274,780" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="1130" y="772" class="alabel-flow" text-anchor="middle">changeset + score</text>
+<path d="M1392,816 L1392,878" class="a-ctl" marker-end="url(#m-ctl)"/>
+<text x="1402" y="852" class="alabel-ctl" text-anchor="start">routine change</text>
+<path d="M1392,972 L1392,1034" class="a-ctl" marker-end="url(#m-ctl)"/>
+<text x="1402" y="1008" class="alabel-ctl" text-anchor="start">checks pass</text>
+<path d="M1392,1128 L1392,1190" class="a-ctl" marker-end="url(#m-ctl)"/>
+<text x="1402" y="1164" class="alabel-ctl" text-anchor="start">approved</text>
+<path d="M1280,1240 L1062,1240" class="a-ctl" marker-end="url(#m-ctl)"/>
+<text x="1172" y="1232" class="alabel-ctl" text-anchor="middle">approved publish</text>
+<path d="M1504,772 L1560,772 L1560,252 L1198,252" class="a-ctl" marker-end="url(#m-ctl)"/>
+<text x="1552" y="500" class="alabel-ctl" text-anchor="end">risky: agency review</text>
+<rect x="64" y="1368" width="1472" height="112" rx="12" class="note"/>
+<text x="88" y="1400" class="ntitle" text-anchor="start">Security controls:</text>
+<text x="212" y="1400" class="nbody" text-anchor="start">HMAC-signed requests with replay guard. Low-privilege bot user. No AI can publish. Single-use approvals bound to the</text>
+<text x="88" y="1422" class="nbody" text-anchor="start">changeset hash. Settings lock + tamper detection. Untrusted text is spotlighted. Append-only audit trail. Every change can be undone.</text>
+<rect x="88" y="1442" width="28" height="18" rx="4" class="box"/>
+<text x="124" y="1456" class="nbody" text-anchor="start">built and tested</text>
+<rect x="252" y="1442" width="28" height="18" rx="4" class="box dashed"/>
+<text x="288" y="1456" class="nbody" text-anchor="start">planned or partly built</text>
+<text x="1512" y="1456" class="nbody" text-anchor="end">67 plugin tests on real WordPress, 256 orchestrator tests, 75/75 end-to-end steps (22 attacks)</text>
+</svg>
+</div></div>
