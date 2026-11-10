@@ -7,6 +7,8 @@
 
 --provider fixture replays recorded outputs for a golden case (offline);
 --provider anthropic calls the live API (needs LOTUS_MODEL and an API key).
+--provider ollama uses a local model through Ollama (needs LOTUS_MODEL, e.g. qwen3:4b).
+LOTUS_FAST=1 makes fewer model calls (one intake sample; Tier 0 judged by deterministic checks).
 --wp fake runs against an in-process fake site whose state is kept in
 --state-dir between commands (delete it to start over); --wp https://... talks
 to a real site and needs LOTUS_PIPELINE_SECRET and LOTUS_APPROVAL_SECRET.
@@ -28,7 +30,7 @@ from .catalog import Catalog
 from .config import FixedClock, Secrets, SystemClock, Tenant
 from .evals.runner import golden_now
 from .fake_wp import FakeWordPress, connect, load_site, save_site
-from .llm import AnthropicProvider, FixtureProvider, Provider, ProviderError
+from .llm import AnthropicProvider, FixtureProvider, OllamaProvider, Provider, ProviderError
 from .pipeline import Pipeline, TransitionEvent
 from .state import CommandRejected, Record, State, Store
 from .trello import InMemoryTrello
@@ -59,7 +61,7 @@ def _parser() -> argparse.ArgumentParser:
 
     demo = sub.add_parser("demo", help="run one founder request until it waits for a human")
     demo.add_argument("text")
-    demo.add_argument("--provider", choices=("fixture", "anthropic"), default="fixture")
+    demo.add_argument("--provider", choices=("fixture", "anthropic", "ollama"), default="fixture")
     demo.add_argument("--case", help="golden case id whose fixtures to replay (fixture provider)")
     demo.add_argument("--now", help="ISO time with offset, e.g. 2026-11-05T10:00:00+08:00 (fake site only)")
     demo.add_argument("--approve", action="store_true", help="approve the preview immediately")
@@ -125,6 +127,7 @@ class Session:
             clock=self.clock,
             projector=self.board,
             on_event=_print_event,
+            fast=os.environ.get("LOTUS_FAST", "").strip() == "1",
         )
 
     def _provider(self) -> Provider:
@@ -213,6 +216,8 @@ def _print_outcome(session: Session, record: Record) -> None:
 def _provider(name: str, case: str | None) -> Provider:
     if name == "anthropic":
         return AnthropicProvider()
+    if name == "ollama":
+        return OllamaProvider()
     if not case:
         raise ValueError("--provider fixture needs --case <golden id> (or use --provider anthropic)")
     return FixtureProvider(case)

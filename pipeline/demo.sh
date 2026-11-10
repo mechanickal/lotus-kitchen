@@ -5,7 +5,8 @@
 #   PORT=8890 pipeline/demo.sh             # another port
 #   pipeline/demo.sh --list                # the 18 preset founder requests
 #   pipeline/demo.sh g05                   # run preset g05 ("we're closed this sunday ...")
-#   pipeline/demo.sh --live "any message"  # real model: needs ANTHROPIC_API_KEY, LOTUS_MODEL and the anthropic package
+#   pipeline/demo.sh --live "any message"  # real model; LOTUS_PROVIDER=ollama (local, e.g. qwen3:4b) or anthropic
+#                                          # (default; needs ANTHROPIC_API_KEY and the anthropic package), plus LOTUS_MODEL
 #   LOTUS_DEMO_AUTO=1 pipeline/demo.sh     # no pauses (rehearsal / CI)
 #
 # Needs PHP 8.0+ with pdo_sqlite, git, curl and Python 3.11+. Preset mode needs no pip
@@ -72,11 +73,25 @@ if [[ -n "${LIST:-}" ]]; then
   exit 0
 fi
 if [[ -n "$LIVE" ]]; then
-  [[ -n "${ANTHROPIC_API_KEY:-}" && -n "${LOTUS_MODEL:-}" ]] ||
-    { echo "--live needs ANTHROPIC_API_KEY and LOTUS_MODEL set (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
-  "$PY" -c 'import anthropic' 2>/dev/null ||
-    { echo "--live needs the anthropic package for $PY (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
-  MODEL_ARGS=(--provider anthropic)
+  PROVIDER="${LOTUS_PROVIDER:-anthropic}"
+  [[ -n "${LOTUS_MODEL:-}" ]] || { echo "--live needs LOTUS_MODEL set (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
+  case "$PROVIDER" in
+    ollama)
+      OLLAMA_URL="${OLLAMA_HOST:-http://127.0.0.1:11434}"
+      [[ "$OLLAMA_URL" == http* ]] || OLLAMA_URL="http://$OLLAMA_URL"
+      OLLAMA_URL="${OLLAMA_URL/0.0.0.0/127.0.0.1}"
+      curl -fsS --max-time 5 "$OLLAMA_URL/api/tags" >/dev/null ||
+        { echo "cannot reach Ollama at $OLLAMA_URL: start it with 'ollama serve' (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
+      ;;
+    anthropic)
+      [[ -n "${ANTHROPIC_API_KEY:-}" ]] ||
+        { echo "--live with anthropic needs ANTHROPIC_API_KEY set (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
+      "$PY" -c 'import anthropic' 2>/dev/null ||
+        { echo "--live needs the anthropic package for $PY (see docs/ai-agency/DEMO.md)" >&2; exit 1; }
+      ;;
+    *) echo "LOTUS_PROVIDER must be ollama or anthropic, not '$PROVIDER'" >&2; exit 1 ;;
+  esac
+  MODEL_ARGS=(--provider "$PROVIDER")
 else
   REQUEST="${LOTUS_DEMO_REQUEST:-$(golden "$CASE")}"
   [[ -n "$REQUEST" ]] || { echo "unknown preset '$CASE'; see: pipeline/demo.sh --list" >&2; exit 1; }
@@ -96,7 +111,7 @@ pause "the founder sends a request"
 
 step "2/6  Founder: \"$REQUEST\""
 note "intake -> plan -> typed ops -> risk score -> stage on WordPress -> QA -> message to founder"
-[[ -n "$LIVE" ]] && note "live model: several API calls in a row, usually 30-90 s in total (progress below)"
+[[ -n "$LIVE" ]] && note "live model ($PROVIDER, $LOTUS_MODEL): several calls in a row, one progress line each${LOTUS_FAST:+ (fast mode)}"
 OUT="$(lotus demo "$REQUEST" "${MODEL_ARGS[@]}" --wp "$LOTUS_WP_URL")"
 printf '%s\n' "$OUT" | redact
 # One founder message can hold several requests (e.g. headline + button): each gets its own

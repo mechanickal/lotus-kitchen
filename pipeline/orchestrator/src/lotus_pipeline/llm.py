@@ -17,7 +17,11 @@ import json
 import os
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -109,19 +113,14 @@ class AnthropicProvider:
         }
         if self._effort.get(call.agent):
             output_config["effort"] = self._effort[call.agent]
-        # Live calls take seconds each and one founder request makes several, so report progress on
-        # stderr (stdout stays clean for callers that capture it). LOTUS_PROGRESS=0 silences it.
-        progress = os.environ.get("LOTUS_PROGRESS", "1") != "0"
-        started = time.monotonic()
-        if progress:
-            print(
-                f"  ... {call.agent} (effort {self._effort.get(call.agent, 'default')})",
-                end="",
-                file=sys.stderr,
-                flush=True,
-            )
+        effort = self._effort.get(call.agent, "default")
+        with _progress(call.agent, f"effort {effort}"):
+            response = self._create(anthropic, call, output_config)
+        return self._finish(call, response)
+
+    def _create(self, anthropic: Any, call: AgentCall, output_config: dict[str, Any]) -> Any:
         try:
-            response = self._client.messages.create(
+            return self._client.messages.create(
                 model=self.model,
                 max_tokens=call.max_tokens,
                 # Intake sends the same system prompt for all three samples (and the repair round),
@@ -136,10 +135,8 @@ class AnthropicProvider:
             raise ProviderError(f"{call.agent}: API error {exc.status_code}: {exc.message}") from exc
         except anthropic.APIConnectionError as exc:
             raise ProviderError(f"{call.agent}: cannot reach the API") from exc
-        finally:
-            if progress:
-                print(f" {time.monotonic() - started:.1f}s", file=sys.stderr, flush=True)
 
+    def _finish(self, call: AgentCall, response: Any) -> Completion:
         if response.stop_reason == "refusal":
             details = getattr(response, "stop_details", None)
             raise ProviderRefusal(f"{call.agent}: model declined ({getattr(details, 'category', None)})")
@@ -147,6 +144,99 @@ class AnthropicProvider:
             raise ProviderTruncated(f"{call.agent}: output truncated at max_tokens={call.max_tokens}")
         text = "".join(block.text for block in response.content if block.type == "text")
         return Completion(text=text, model=getattr(response, "model", self.model), usage=_usage(response))
+
+
+OLLAMA_HOST_ENV = "OLLAMA_HOST"
+OLLAMA_DEFAULT_HOST = "http://127.0.0.1:11434"
+OLLAMA_NUM_CTX = 8192  # Ollama's default context is small enough to silently cut our prompts
+
+
+class OllamaProvider:
+    """A local model served by Ollama (e.g. qwen3:4b, gemma3:4b, phi4-mini), stdlib HTTP only.
+
+    Calls /api/chat with the same JSON schema the live API gets (Ollama constrains the output to
+    it), so parsing, validation and repair are unchanged. The model comes from $LOTUS_MODEL and the
+    server from $OLLAMA_HOST. $LOTUS_THINK=false turns off thinking for models that think by
+    default (Qwen3), which is much faster; models without a thinking mode need nothing.
+    """
+
+    def __init__(
+        self,
+        model: str | None = None,
+        *,
+        host: str | None = None,
+        timeout: float | None = None,
+        num_ctx: int | None = None,
+        think: bool | None = None,
+    ) -> None:
+        self.model = model or os.environ.get(MODEL_ENV, "")
+        if not self.model:
+            raise ProviderError(f"set {MODEL_ENV} to an Ollama model tag, e.g. qwen3:4b")
+        self.host = _ollama_url(host or os.environ.get(OLLAMA_HOST_ENV) or OLLAMA_DEFAULT_HOST)
+        # The first call also loads the model into memory, so allow more than one answer's time.
+        self.timeout = timeout or float(os.environ.get("LOTUS_TIMEOUT", "180"))
+        self.num_ctx = num_ctx or int(os.environ.get("LOTUS_NUM_CTX", str(OLLAMA_NUM_CTX)))
+        if think is None:
+            flag = os.environ.get("LOTUS_THINK", "").strip().lower()
+            think = {"true": True, "false": False}.get(flag)
+        self.think = think
+
+    def complete(self, call: AgentCall) -> Completion:
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": call.system}, *call.messages],
+            "format": for_api(call.api_schema or call.schema),
+            "stream": False,
+            "options": {"num_ctx": self.num_ctx, "num_predict": call.max_tokens},
+        }
+        if self.think is not None:
+            body["think"] = self.think
+        request = urllib.request.Request(
+            f"{self.host}/api/chat",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with _progress(call.agent, f"local {self.model}"):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                detail = _ollama_error(exc)
+                if exc.code == 404:
+                    raise ProviderError(
+                        f"{call.agent}: model {self.model!r} not found: run `ollama pull {self.model}`"
+                    ) from exc
+                raise ProviderError(f"{call.agent}: Ollama error {exc.code}: {detail}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                reason = getattr(exc, "reason", exc)
+                raise ProviderError(
+                    f"{call.agent}: cannot reach Ollama at {self.host} ({reason}); is it running (`ollama serve`)?"
+                ) from exc
+        if data.get("done_reason") == "length":
+            raise ProviderTruncated(f"{call.agent}: output truncated at num_predict={call.max_tokens}")
+        text = (data.get("message") or {}).get("content", "")
+        usage = {
+            name: value
+            for name, key in (("input_tokens", "prompt_eval_count"), ("output_tokens", "eval_count"))
+            if isinstance(value := data.get(key), int)
+        }
+        return Completion(text=text, model=data.get("model", self.model), usage=usage)
+
+
+def _ollama_url(host: str) -> str:
+    host = host.strip().rstrip("/")
+    if not host.startswith(("http://", "https://")):
+        host = "http://" + host
+    # OLLAMA_HOST=0.0.0.0 tells the server to listen everywhere; a client must use loopback.
+    return host.replace("://0.0.0.0", "://127.0.0.1")
+
+
+def _ollama_error(exc: urllib.error.HTTPError) -> str:
+    try:
+        return json.loads(exc.read().decode("utf-8")).get("error", exc.reason)
+    except (ValueError, AttributeError):
+        return str(exc.reason)
 
 
 class FixtureProvider:
@@ -206,6 +296,23 @@ def load_fixture(case_id: str, directory: Path | None = None) -> dict[str, Any]:
     if not path.is_file():
         raise FixtureMissing(f"no fixture file {path}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@contextmanager
+def _progress(agent: str, detail: str) -> Iterator[None]:
+    """One stderr line per live call (stdout stays clean for callers that capture it).
+
+    Live calls take seconds each and one founder request makes several. LOTUS_PROGRESS=0 silences it.
+    """
+    show = os.environ.get("LOTUS_PROGRESS", "1") != "0"
+    started = time.monotonic()
+    if show:
+        print(f"  ... {agent} ({detail})", end="", file=sys.stderr, flush=True)
+    try:
+        yield
+    finally:
+        if show:
+            print(f" {time.monotonic() - started:.1f}s", file=sys.stderr, flush=True)
 
 
 def _usage(response: Any) -> dict[str, int]:

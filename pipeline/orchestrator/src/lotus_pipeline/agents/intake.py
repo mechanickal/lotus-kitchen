@@ -43,7 +43,9 @@ class IntakeAgent:
         memory: EpisodicMemory,
         tenant: Tenant,
         clock: Clock,
+        samples: int = SAMPLES,
     ):
+        self._samples = samples
         self._provider = provider
         self._prompts = prompts
         self._catalog = catalog
@@ -55,7 +57,7 @@ class IntakeAgent:
         system = self._prompts.render("a0-intake", self._prompt_context(text))
         user = spotlight(text, source, cr_id)
         samples, repaired = [], False
-        for _ in range(SAMPLES):
+        for _ in range(self._samples):
             result = structured_call(
                 self._provider,
                 agent="intake",

@@ -92,6 +92,48 @@ Use single quotes around the message: inside double quotes bash turns `$16` into
 answers can vary from run to run, so use presets for the interview itself and keep live mode for "try
 your own message" moments.
 
+### Your own messages on a local model (Ollama)
+
+A small model running on your own GPU works too, with no API key, no cost per request and no business data
+leaving the laptop. An RTX 4060 laptop GPU has 8 GB of VRAM, which fits 4B models comfortably and 8B models
+at 4-bit quantisation. Install Ollama inside WSL (it uses the Windows NVIDIA driver, so check `nvidia-smi`
+works in Ubuntu first) and pull one or more models:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen3:4b          # about 2.5 GB; the best first choice
+ollama pull gemma3:4b         # about 3.3 GB
+ollama pull phi4-mini         # about 2.5 GB
+ollama pull qwen3:8b          # about 5 GB; smarter, slower, still fits in 8 GB
+```
+
+Then run the demo against it. No virtualenv or pip install is needed for this mode:
+
+```bash
+export LOTUS_PROVIDER=ollama
+export LOTUS_MODEL=qwen3:4b
+export LOTUS_THINK=false      # Qwen3 thinks before answering by default; off is much faster
+export LOTUS_FAST=1           # 1 intake sample instead of 3; simple settings changes skip the LLM judge
+pipeline/demo.sh --live 'change the lunch promo price to $6'
+```
+
+Each model call prints one progress line. `ollama ps` should show the model at `100% GPU`; if it says CPU,
+Ollama is not seeing the GPU. Compare models in one go with the schema probe, which makes one call per
+agent and prints the time for each:
+
+```bash
+cd pipeline/orchestrator
+for m in qwen3:4b gemma3:4b phi4-mini; do echo "== $m"; LOTUS_PROVIDER=ollama LOTUS_MODEL=$m PYTHONPATH=src python3 tools/probe_live_schemas.py; done
+```
+
+Fast mode makes about 4 model calls per request instead of 7: intake, context, planner and the founder
+message. For a Tier 0 settings change, the deterministic preview checks (D1 to D5) take the judge's place;
+content changes still go to the LLM judge. Small models follow long prompts less reliably than large ones,
+so expect more "which promo?" questions or hand-offs to agency staff on fuzzy messages. The site stays safe
+either way, because plain code validates every proposal and the founder approves before anything is
+published. Other model families your lecturer suggests work the same way: use any tag from the Ollama
+library as `LOTUS_MODEL`.
+
 ## 3. The same flow by hand
 
 ```bash

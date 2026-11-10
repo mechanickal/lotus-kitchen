@@ -26,6 +26,7 @@ from typing import Any
 from . import approval, paths, theme
 from .agents import ContextAgent, IntakeAgent, NotifierAgent, PlannerAgent, QAJudge, render_founder_message
 from .agents.intake import FALLBACK_QUESTION
+from .agents.intake import SAMPLES as INTAKE_SAMPLES
 from .agents.notifier import fallback_slots, read_back_values, spoken_date
 from .agents.qa import criteria_pass
 from .catalog import Catalog
@@ -33,7 +34,7 @@ from .checks import preview_checks, smoke_checks
 from .compiler import CompileError, NeedsHuman, compile_plan
 from .config import Clock, Secrets, Tenant, unix
 from .llm import MeteredProvider, Provider, ProviderRefusal
-from .models import AgentOutputError, ChangeRequest, Criterion, Verdict, to_dict
+from .models import AgentOutputError, ChangeRequest, CheckResult, Criterion, Verdict, to_dict
 from .prompts import PromptError, PromptLibrary
 from .retrieval import EpisodicMemory, Example, load_inventory
 from .risk import AGENCY_REVIEW, RiskInputs, assess, clarify_result, detect_injection
@@ -86,8 +87,12 @@ class Pipeline:
         on_event: Callable[[TransitionEvent], None] | None = None,
         brand_kit: str | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        fast: bool = False,
     ):
         prompts = prompts or PromptLibrary()
+        # Fast mode (for small local models): one intake sample instead of a three-sample vote, and
+        # Tier 0 settings changes are judged by the deterministic preview checks alone.
+        self.fast = fast
         self.wp = wp
         self.store = store
         self.catalog = catalog
@@ -101,7 +106,9 @@ class Pipeline:
         self._sleep = sleep
         self._provider = MeteredProvider(provider)
         brand_kit = brand_kit if brand_kit is not None else Path(paths.brand_voice_path()).read_text(encoding="utf-8")
-        self.intake = IntakeAgent(self._provider, prompts, catalog, self.memory, tenant, clock)
+        self.intake = IntakeAgent(
+            self._provider, prompts, catalog, self.memory, tenant, clock, samples=1 if fast else INTAKE_SAMPLES
+        )
         self.context = ContextAgent(self._provider, prompts, catalog, inventory or load_inventory(), wp, tenant)
         self.planner = PlannerAgent(self._provider, prompts, catalog, tenant)
         self.judge = QAJudge(self._provider, prompts, tenant, brand_kit)
@@ -401,9 +408,12 @@ class Pipeline:
         # A message split into several requests: each judge sees only the part its changeset carries out.
         asked = " / ".join(record.request.quotes) if record.split_message and record.request.quotes else record.text
         try:
-            judged, repaired = self.judge.run(
-                text=asked, request=record.request, ops=ops, checks=checks, evidence=evidence
-            )
+            if self.fast and record.risk is not None and record.risk.tier == 0:
+                judged, repaired = _checks_only_verdict(checks), False
+            else:
+                judged, repaired = self.judge.run(
+                    text=asked, request=record.request, ops=ops, checks=checks, evidence=evidence
+                )
         except AGENT_FAILURES as exc:
             self._escalate(record, f"QA judge failed: {exc}")
             return
@@ -646,3 +656,16 @@ class Pipeline:
 
     def _send(self, record: Record, text: str, token: str | None = None) -> None:
         self.outbox.append(FounderMessage(record.cr_id, text, token))
+
+
+def _checks_only_verdict(checks: list[CheckResult]) -> dict[str, Any]:
+    """Fast-mode verdict for a Tier 0 settings change: the deterministic checks decide.
+
+    D1 to D5 already prove the preview is reachable and private, shows the planned values, leaves the
+    live site unchanged and changes no other text, which is what the judge's rubric checks for a
+    typed settings write. Content and code changes always go to the LLM judge.
+    """
+    note = "fast mode: decided by the deterministic preview checks (Tier 0 settings change)"
+    result = "PASS" if all(check.passed for check in checks) else "FAIL"
+    criteria = {f"C{i}": {"result": result, "evidence": note} for i in range(1, 7)}
+    return {"criteria": criteria, "overall": result, "fix_hint": None, "injection_suspected": False}

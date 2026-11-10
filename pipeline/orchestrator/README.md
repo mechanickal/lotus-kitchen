@@ -56,6 +56,22 @@ run (g01, g05, g12, drift, attacks, the CLI) is `pipeline/e2e/run_e2e.sh`.
 The dev site is seeded with the same post IDs and texts as `fake_wp`, so
 fixtures that cite post IDs (g12: pages 7, 8, 9) replay against either.
 
+### Local model (Ollama)
+
+```bash
+ollama pull qwen3:4b                 # or gemma3:4b, phi4-mini, qwen3:8b
+export LOTUS_MODEL=qwen3:4b LOTUS_THINK=false LOTUS_FAST=1
+python -m lotus_pipeline demo "change the lunch promo price to \$6" --provider ollama --wp "$LOTUS_WP_URL"
+```
+
+`OllamaProvider` (stdlib HTTP, no extra dependency) calls `/api/chat` with the same JSON schemas, so
+validation and repair are unchanged. `OLLAMA_HOST` points at another server, `LOTUS_NUM_CTX` sets the
+context window (default 8192; Ollama's own default is small enough to cut the prompts) and
+`LOTUS_THINK=false` turns off thinking for models that think by default. `LOTUS_FAST=1` works with any
+provider: one intake sample instead of a three-sample vote, and Tier 0 settings changes are judged by the
+deterministic preview checks alone (content changes still get the LLM judge). Tested against a fake
+Ollama server that speaks `/api/chat`, through the whole pipeline (`tests/test_ollama.py`).
+
 ### Live model
 
 ```bash
