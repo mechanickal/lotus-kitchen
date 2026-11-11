@@ -6,75 +6,93 @@ warm editorial restaurant wordpress theme with an end-to-end ai agency automatio
 
 ## overview
 
-**lotus kitchen** is a production reference implementation of an automated, human-in-the-loop wordpress management pipeline. it demonstrates how an ai agency can safely intake client requests, plan structured site modifications, generate live-site preview tokens, and publish verified updates without ever giving an llm write access to production databases.
+**lotus kitchen** is a tested reference implementation of a human-in-the-loop wordpress update pipeline. it shows how an ai agency can take a founder's request in plain english, plan a typed site change, show the founder a private preview on the real site, and publish only what the founder approved, without ever giving an llm write access to the live site.
 
-the repository houses both the public-facing restaurant wordpress theme and the complete python/php pipeline orchestrator.
+the repository holds the restaurant wordpress theme (at the root), the `lotus/v1` wordpress mu-plugin and the python orchestrator. what is built, what is tested and what is still planned is listed in [`docs/ai-agency/README.md`](docs/ai-agency/README.md) and [`docs/HANDOFF.md`](docs/HANDOFF.md).
+
+![architecture](docs/ai-agency/diagrams/lotus-architecture.png)
 
 ## core architecture
 
 ### 1. the safety contract: tiered changes
-client requests are categorized into distinct risk tiers:
-- **settings updates**: operating hours, lunch/dinner promo pricing, phone numbers, addresses, and holiday closure banners. these map directly to typed schema options in `lotus-site-settings.php` and require zero code edits.
-- **content updates**: blog announcements and menu item descriptions edited via standard gutenberg blocks.
-- **code modifications**: template and css changes, which are strictly routed to human engineers.
+client requests are sorted into tiers, and the planner picks the lowest one that does the job:
+- **tier 0, settings**: lunch and brunch promo prices and notes, opening hours, closure notices (with an end date), address, homepage headline and booking button. these are typed settings defined in the theme's `lotus_defaults()` (`functions.php`) and validated against [`settings-catalog.json`](docs/ai-agency/rag/lotus-kitchen/settings-catalog.json), so they need no code edits.
+- **tier 1, content**: page and post content as allow-listed gutenberg blocks, and seo meta descriptions.
+- **tier 2, code**: template and css changes, always routed to human engineers.
 
 ### 2. server-side hardening (`pipeline/wordpress/`)
-- **hmac-sha256 signed rest api**: every mutation (post, put, patch, delete) must carry an hmac signature computed over timestamp, nonce, method, uri, and payload hash.
-- **replay protection**: 5-minute timestamp validity window with single-use nonce checking.
-- **bot role separation**: two dedicated api accounts with partitioned secrets: `lotus-stage` (can only write draft changesets) and `lotus-release` (the only identity permitted to publish).
-- **attack surface lockdown**: xml-rpc, application passwords, core file editing, plugin installs, and user enumeration are permanently disabled.
+- **hmac-sha256 signed rest api**: every `lotus/v1` request except the public preview carries a signature over method, route, timestamp, nonce and the sha-256 of the body.
+- **replay protection**: a 5-minute timestamp window and single-use nonces.
+- **least privilege, two secrets**: signed requests run as one low-privilege `lotus_bot` user that can edit posts and pages but cannot publish them, manage options or install anything. publishing a changeset also needs a founder approval token signed with a separate secret, so the pipeline secret alone cannot publish.
+- **settings lock and tamper detection**: the managed settings can only change through an approved changeset (direct `update_option` writes are blocked and logged), and an hourly integrity check flags database edits made around the plugin.
+- **attack surface reduction**: xml-rpc answers no methods, the theme and plugin file editors and installs are removed, application passwords are limited to an allow-list, and anonymous rest user listing is hidden. each switch can be turned off by a constant. `?author=N` and the login form still reveal usernames; that residual risk is documented.
 
 ### 3. live-site previews without drift
-- rather than maintaining an out-of-sync staging server, draft changesets are rendered directly on the live wordpress installation behind signed, expiring 24-hour preview tokens.
-- clients review real production rendering before signing off.
+- instead of a separate staging server that drifts, staged changesets render on the real site behind private preview tokens that expire after 24 hours (stored only as hashes, served `noindex` and `no-store`).
+- the founder reviews the real rendering before approving.
 
-### 4. deterministic publisher & rollback
-- **hash-bound publishing**: publishing requires a founder approval token cryptographically bound to the exact sha-256 hash of the draft changeset.
-- **automatic snapshots**: every release snapshots overwritten state before applying changes, enabling instant one-click rollback if anomalies arise.
+### 4. deterministic publisher and rollback
+- **hash-bound publishing**: publishing requires a single-use founder approval token bound to the exact sha-256 of the staged changeset.
+- **snapshots and undo**: every publish snapshots the values it overwrites, a smoke test after publishing rolls back automatically on failure, and the founder can undo a change in one step.
 
-### 5. durable multi-agent orchestrator (`pipeline/orchestrator/`)
-- **intake agent**: translates ambiguous client chat messages into structured change tickets.
-- **planner agent**: maps change tickets to typed rest payloads using settings schemas.
-- **qa judge agent**: autonomously inspects rendered page text and layout criteria against the original request evidence.
+### 5. orchestrator and agents (`pipeline/orchestrator/`)
+a python state machine (sqlite checkpoints and an append-only audit trail, designed to map onto langgraph) drives each request through these agents:
+- **intake agent**: turns the founder's message into a structured change request, and asks when something is unclear.
+- **context agent**: finds where the subject lives on the site and its current value.
+- **planner agent**: proposes the smallest safe change as typed operations, which plain code compiles and validates against the settings catalog.
+- **qa judge agent**: checks the rendered text of the preview against the request with a rubric, after the deterministic preview checks. it cannot judge layout, so the founder's own review of the preview covers that.
+- **notifier agent**: writes the founder's message; code adds the links and the list of exact changes.
+
+agents run on claude through the anthropic api, on small local models through ollama (qwen3, gemma 3, phi-4 mini), or on recorded answers offline.
 
 ## repository structure
 
 ```
 lotus-kitchen/
-├── assets/                     # optimized responsive photography and menu artwork
-├── docs/                       # complete architectural documentation
-│   └── ai-agency/              # v3 architecture spec, sub-agent prompts, and rag data
-├── pipeline/                   # deterministic automation engine
-│   ├── orchestrator/           # langgraph / sqlite multi-agent workflow runtime
-│   ├── wordpress/              # lotus/v1 mu-plugin source, security loader, and tests
-│   └── e2e/                    # end-to-end integration and attack test suites
-├── front-page.php              # custom editorial home page template
-├── functions.php               # theme setup, navigation, and settings hooks
-├── header.php / footer.php     # layout components and semantic navigation
-├── style.css                   # custom css typography, color schemes, and bento grids
+├── assets/                     # illustrated hero and menu artwork (drawn in code) and credits
+├── docs/
+│   ├── HANDOFF.md              # how to set up, run and continue the project locally
+│   └── ai-agency/              # architecture proposal, agent prompts, rag data, diagrams, evidence
+├── pipeline/
+│   ├── orchestrator/           # python state machine, agents, compiler, risk router, evals
+│   ├── wordpress/              # lotus/v1 mu-plugin, dev environment and integration tests
+│   ├── e2e/                    # end-to-end run against a real local wordpress, incl. attack cases
+│   └── demo.sh                 # guided interview demo
+├── front-page.php              # editorial home page template
+├── functions.php               # theme setup, typed settings and their defaults
+├── header.php / footer.php     # layout and navigation
+├── style.css                   # theme styles, palette and dark mode
 └── readme.md                   # this documentation
 ```
 
-## local development & test suite
+## local development and tests
+
+run these inside wsl or linux. full setup steps are in [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
 ### 1. running the wordpress environment
-navigate to the wordpress pipeline directory and initialize the docker environment:
+wordpress 7.1.4 on sqlite (no mysql or docker needed), with the theme and plugin linked in:
 ```bash
-cd pipeline/wordpress
-./setup.sh
+pipeline/wordpress/dev-env.sh up        # http://127.0.0.1:8881
 ```
 
-### 2. running security & attack verification
-verify server-side hmac enforcement, nonce rejection, and role privilege boundaries:
+### 2. running the security and integration tests
+signing, replay protection, the settings lock, hardening and the full api against a real local wordpress:
 ```bash
-python test_lockdown.py
+pipeline/wordpress/tests/run.sh
 ```
 
-### 3. running the end-to-end orchestrator demo
-execute a complete intake-to-publish workflow across simulated client requests:
+### 3. running the demo and the end-to-end suite
 ```bash
-cd ../../pipeline/orchestrator
-python run_demo.py
+pipeline/demo.sh                        # guided demo on recorded model answers
+pipeline/demo.sh --list                 # the 18 preset founder requests
+pipeline/e2e/run_e2e.sh                 # 75 steps against the real site, 22 of them attacks
+```
+
+### 4. running the orchestrator tests and evals
+```bash
+cd pipeline/orchestrator
+python -m pytest -q
+PYTHONPATH=src python -m lotus_pipeline.evals
 ```
 
 ## license
