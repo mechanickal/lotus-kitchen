@@ -123,8 +123,17 @@ agent and prints the time for each:
 
 ```bash
 cd pipeline/orchestrator
-for m in qwen3:4b gemma3:4b phi4-mini; do echo "== $m"; LOTUS_PROVIDER=ollama LOTUS_MODEL=$m PYTHONPATH=src python3 tools/probe_live_schemas.py; done
+for m in qwen3:4b gemma3:4b phi4-mini; do echo "== $m"; LOTUS_THINK=$([ $m = qwen3:4b ] && echo false) LOTUS_PROVIDER=ollama LOTUS_MODEL=$m PYTHONPATH=src python3 tools/probe_live_schemas.py; done
 ```
+
+The probe only shows that a model can produce each schema. To see how well it actually does the job, run
+the 18 golden requests through it with the same scoring as the offline evals (about 5 minutes per model):
+
+```bash
+LOTUS_MODEL=qwen3:4b LOTUS_THINK=false PYTHONPATH=src python3 -m lotus_pipeline.evals --provider ollama --fast
+```
+
+Results measured on the RTX 4060 laptop are in [`docs/HANDOFF.md`](../HANDOFF.md) section 7.
 
 Fast mode makes about 4 model calls per request instead of 7: intake, context, planner and the founder
 message. For a Tier 0 settings change, the deterministic preview checks (D1 to D5) take the judge's place;
@@ -151,7 +160,7 @@ built-in fake site, which has different secrets.
 Other runs worth showing:
 
 ```bash
-pipeline/e2e/run_e2e.sh                               # 74 steps against the real site, 22 of them attacks: all PASS
+pipeline/e2e/run_e2e.sh                               # 74 steps against the real site, 22 of them attacks: all PASS (75 with --evidence)
 pipeline/wordpress/tests/run.sh                       # mu-plugin integration suite on real WordPress
 (cd pipeline/orchestrator && PYTHONPATH=src python3 -m lotus_pipeline.evals)   # full golden-set scoreboard
 ```
@@ -168,7 +177,11 @@ pipeline/wordpress/tests/run.sh                       # mu-plugin integration su
    [`evidence/e2e-output.txt`](evidence/e2e-output.txt).
 5. **Honesty and next steps (30 s).** The scoreboard replays recorded model answers. It proves the
    deterministic layers, not model accuracy. Live mode is `--provider anthropic` with `LOTUS_MODEL` and an
-   API key. Next would be a live-model eval run, a real Trello board, and multi-tenant isolation.
+   API key, or `--provider ollama` for a local model. The same golden set also runs live
+   (`evals --provider ollama`): on the laptop GPU the best 4B model gets about half the cases fully right.
+   Most misses are refused by the code or sent to staff; the rest show up as a wrong preview the founder
+   can reject. Nothing publishes without approval. Next would be a real Trello board and multi-tenant
+   isolation.
 
 Likely questions and answers: [`INTERVIEW-QA.md`](INTERVIEW-QA.md).
 

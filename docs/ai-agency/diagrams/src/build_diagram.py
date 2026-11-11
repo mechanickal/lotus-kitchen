@@ -118,7 +118,7 @@ out.append('<rect x="88" y="1442" width="28" height="18" rx="4" class="box"/>')
 text(124, 1456, "built and tested", "nbody")
 out.append('<rect x="252" y="1442" width="28" height="18" rx="4" class="box dashed"/>')
 text(288, 1456, "planned or partly built", "nbody")
-text(1512, 1456, "67 plugin tests on real WordPress, 265 orchestrator tests, 75/75 end-to-end steps (22 attacks)", "nbody", "end")
+text(1512, 1456, "67 plugin tests on real WordPress, 278 orchestrator tests, 75/75 end-to-end steps (22 attacks)", "nbody", "end")
 
 svg_body = "\n".join(out)
 defs = '''<defs>
