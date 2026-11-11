@@ -61,3 +61,19 @@ def test_a_changed_prompt_makes_its_fixtures_stale(tmp_path, monkeypatch):
     monkeypatch.setenv(paths.DOCS_ENV, str(docs))
     [case] = run([c for c in load_golden() if c.id == "g01"]).cases
     assert case.error and "fixture stale" in case.error and "planner" in case.error
+
+
+def test_live_mode_scores_a_model_and_times_each_request(capsys):
+    """--provider: a live provider stands in for the fixtures (here a replayer posing as one)."""
+    from lotus_pipeline.llm import FixtureProvider, load_fixture
+
+    cases = [case for case in load_golden() if case.id in ("g01", "g06")]
+    live = iter(FixtureProvider(case.id, fixtures=load_fixture(case.id)) for case in cases)
+    report = run(cases, live=lambda: next(live), model="ollama test-model", fast=True)
+    assert [case.id for case in report.cases] == ["g01", "g06"] and report.passed, format_report(report)
+    # Fast mode: one intake sample, and Tier 0 needs no LLM judge.
+    assert all(case.model_calls == 4 and case.seconds > 0 for case in report.cases)
+    assert report.recall == {"literal": {}, "with_rewrites": {}}
+    text = format_report(report)
+    assert "live model (ollama test-model)" in text and "time per request" in text and "4 calls" in text
+    assert "g06 pass" in capsys.readouterr().out

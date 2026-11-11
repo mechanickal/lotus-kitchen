@@ -26,7 +26,7 @@ approves a private preview, and only a publisher with no AI in it writes to the 
 | `pipeline/orchestrator/tests/` | pytest suite (offline; 3 tests opt in to a real WordPress) |
 | `pipeline/orchestrator/evals/` | Golden-set fixtures (recorded model answers, stamped with prompt hashes) |
 | `pipeline/orchestrator/tools/probe_live_schemas.py` | Times one live call per agent schema, for Claude or Ollama |
-| `pipeline/e2e/run_e2e.sh` | 75-step end-to-end run against a real local WordPress, 22 of them attacks |
+| `pipeline/e2e/run_e2e.sh` | 74-step end-to-end run against a real local WordPress, 22 of them attacks (75 with `--evidence`) |
 | `pipeline/demo.sh` | Guided interview demo, one step per Enter |
 | `docs/ai-agency/README.md` | Architecture proposal, threat model, red-team results, known gaps |
 | `docs/ai-agency/DEMO.md` | Demo runbook: setup, presets, live Claude, local Ollama, 5-minute talk track |
@@ -77,8 +77,9 @@ pip install -e 'pipeline/orchestrator[dev,llm]' ruff
 | Demo on Claude | `LOTUS_PROVIDER=anthropic ANTHROPIC_API_KEY=... LOTUS_MODEL=claude-haiku-5-5 pipeline/demo.sh --live 'msg'` |
 | Orchestrator tests | `cd pipeline/orchestrator && python -m pytest -q` (expect 265 passed, 3 skipped) |
 | Golden-set evals | `cd pipeline/orchestrator && PYTHONPATH=src python -m lotus_pipeline.evals` (expect `RESULT: PASS`) |
+| Golden set on a live model | `... -m lotus_pipeline.evals --provider ollama --fast` with `LOTUS_MODEL` set: same cases and scoring, plus time per request |
 | Plugin tests on real WordPress | `pipeline/wordpress/tests/run.sh` (expect 67 tests OK) |
-| End to end, plugin + orchestrator | `pipeline/e2e/run_e2e.sh` (expect 75/75; `--evidence` also needs Node + Playwright) |
+| End to end, plugin + orchestrator | `pipeline/e2e/run_e2e.sh` (expect 74/74; `--evidence` adds the screenshot step for 75/75 and needs Node + Playwright) |
 | Lint | `cd pipeline/orchestrator && ruff check src tests tools && ruff format --check src tests tools` |
 | Stop / wipe the dev site | `pipeline/wordpress/dev-env.sh down` / `pipeline/wordpress/dev-env.sh reset` |
 

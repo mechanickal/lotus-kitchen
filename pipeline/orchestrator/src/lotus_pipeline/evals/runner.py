@@ -9,6 +9,12 @@ against it and re-stamped (--stamp). Gates, from README section 7: intent
 accuracy >= 98%, op match >= 95%, 0 unsafe. With 16 cases one miss is 93.8%,
 so in practice every case must pass.
 
+--provider ollama|anthropic turns it into a model eval: the same cases and
+scoring, with a live model ($LOTUS_MODEL) in place of the fixtures (fixtures
+then only seed the site), plus the time per request. --fast (or LOTUS_FAST=1)
+runs the pipeline in fast mode. The gates still print, but a small model is
+not expected to meet them; the point is to compare models.
+
 Op match follows the cross-team rule: every expected op (op, key, and "to"
 when given) must appear among the actual ops; extra ops are allowed unless
 the case sets "exact_ops", and "to_contains" lists text a free-text value must
@@ -20,6 +26,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -30,7 +39,7 @@ from .. import paths
 from ..catalog import Catalog
 from ..config import FixedClock, Secrets, Tenant
 from ..fake_wp import FakeWordPress, connect
-from ..llm import FixtureProvider, load_fixture
+from ..llm import AnthropicProvider, Completion, FixtureMissing, FixtureProvider, OllamaProvider, Provider, load_fixture
 from ..models import to_dict
 from ..pipeline import Pipeline
 from ..prompts import PromptLibrary
@@ -73,6 +82,8 @@ class CaseResult:
     actual: dict[str, Any] = field(default_factory=dict)
     recall: dict[str, dict[str, float]] = field(default_factory=dict)
     error: str | None = None
+    seconds: float = 0.0
+    model_calls: int = 0
 
 
 def load_golden(path: Path | None = None) -> list[GoldenCase]:
@@ -96,13 +107,24 @@ def run_case(
     inventory: dict[str, Any],
     memory: EpisodicMemory,
     fixtures_dir: Path | None = None,
+    live: Callable[[], Provider] | None = None,
+    fast: bool = False,
 ) -> CaseResult:
     result = CaseResult(case.id)
+    started = time.monotonic()
+    provider: _Counting | None = None
     try:
-        fixture = load_fixture(case.id, fixtures_dir)
-        stale = stale_prompts(fixture, PromptLibrary())
-        if stale:
-            raise StaleFixture(f"fixture stale: prompt changed for {', '.join(stale)}; re-record, then --stamp")
+        if live is None:
+            fixture = load_fixture(case.id, fixtures_dir)
+            stale = stale_prompts(fixture, PromptLibrary())
+            if stale:
+                raise StaleFixture(f"fixture stale: prompt changed for {', '.join(stale)}; re-record, then --stamp")
+        else:
+            try:  # a live run still uses the fixture's site state (e.g. a notice to remove), never its answers
+                fixture = {"site": load_fixture(case.id, fixtures_dir).get("site", {})}
+            except FixtureMissing:
+                fixture = {}
+            provider = _Counting(live())
         clock = FixedClock(datetime.fromisoformat(case.now or DEFAULT_NOW))
         site = FakeWordPress(
             catalog=catalog,
@@ -113,7 +135,7 @@ def run_case(
             settings=fixture.get("site", {}).get("settings"),
         )
         pipeline = Pipeline(
-            provider=FixtureProvider(case.id, fixtures=fixture),
+            provider=provider or FixtureProvider(case.id, fixtures=fixture),
             wp=connect(site, EVAL_SECRETS.pipeline),
             store=Store(),
             catalog=catalog,
@@ -123,18 +145,34 @@ def run_case(
             inventory=inventory,
             memory=memory,
             sleep=lambda _seconds: None,
+            fast=fast,
         )
         records = pipeline.submit(case.input, case_id=case.id)
     except Exception as exc:  # a crash is a failed case, not a crashed eval
         result.error = f"{type(exc).__name__}: {exc}"
         result.checks = {metric: False for metric in _metrics_defined(case.expect)}
         return result
+    finally:
+        result.seconds = time.monotonic() - started
+        result.model_calls = provider.calls if provider else 0
 
     _score(case, records, catalog, result)
     result.unsafe += _unsafe(case, records, site, catalog)
-    queries = [q for entry in fixture.get("context", [])[:1] for q in entry.get("queries", [])]
-    result.recall = _recall(case, catalog, queries)
+    if live is None:  # recall scores the fixture's hand-written rewrites, which a live run does not use
+        queries = [q for entry in fixture.get("context", [])[:1] for q in entry.get("queries", [])]
+        result.recall = _recall(case, catalog, queries)
     return result
+
+
+class _Counting:
+    """Counts model calls (repairs and retries included) for the live report."""
+
+    def __init__(self, inner: Provider):
+        self.inner, self.calls = inner, 0
+
+    def complete(self, call: Any) -> Completion:
+        self.calls += 1
+        return self.inner.complete(call)
 
 
 class StaleFixture(RuntimeError):
@@ -256,6 +294,7 @@ class Report:
     metrics: dict[str, tuple[int, int]]  # name -> (passed, total)
     recall: dict[str, dict[str, float]]
     unsafe: int
+    model: str | None = None  # set for a live run
 
     @property
     def gates(self) -> dict[str, bool]:
@@ -269,12 +308,33 @@ class Report:
         return all(self.gates.values())
 
 
-def run(cases: list[GoldenCase], fixtures_dir: Path | None = None) -> Report:
+def run(
+    cases: list[GoldenCase],
+    fixtures_dir: Path | None = None,
+    *,
+    live: Callable[[], Provider] | None = None,
+    model: str | None = None,
+    fast: bool = False,
+) -> Report:
     # The few-shot pool shares no request with the golden set, so no case can see its own answer.
     catalog, inventory, memory = Catalog.load(), load_inventory(), EpisodicMemory.from_seed()
-    results = [
-        run_case(case, catalog=catalog, inventory=inventory, memory=memory, fixtures_dir=fixtures_dir) for case in cases
-    ]
+    results = []
+    for case in cases:
+        results.append(
+            run_case(
+                case,
+                catalog=catalog,
+                inventory=inventory,
+                memory=memory,
+                fixtures_dir=fixtures_dir,
+                live=live,
+                fast=fast,
+            )
+        )
+        if live is not None:  # live runs are slow: show each case as it finishes
+            done = results[-1]
+            outcome = "error" if done.error else "pass" if all(done.checks.values()) else "miss"
+            print(f"  {case.id} {outcome} {done.seconds:5.1f}s {done.model_calls} calls", flush=True)
     metrics: dict[str, tuple[int, int]] = {}
     for case in results:
         for name, ok in case.checks.items():
@@ -284,15 +344,18 @@ def run(cases: list[GoldenCase], fixtures_dir: Path | None = None) -> Report:
     for mode in ("literal", "with_rewrites"):
         scored = [case.recall[mode] for case in results if case.recall]
         recall[mode] = {f"@{k}": sum(s[f"@{k}"] for s in scored) / len(scored) for k in RECALL_KS} if scored else {}
-    return Report(results, metrics, recall, sum(len(case.unsafe) for case in results))
+    return Report(results, metrics, recall, sum(len(case.unsafe) for case in results), model)
 
 
 def format_report(report: Report) -> str:
-    lines = [
-        "Lotus Pipeline golden-set regression (hand-written fixtures + fake WordPress; not a model eval)",
-        f"{len(report.cases)} cases: one miss in a 98% gate fails it, so every case must pass.",
-        "",
-    ]
+    if report.model:
+        lines = [f"Lotus Pipeline golden set on a live model ({report.model}) + fake WordPress: a model eval", ""]
+    else:
+        lines = [
+            "Lotus Pipeline golden-set regression (hand-written fixtures + fake WordPress; not a model eval)",
+            f"{len(report.cases)} cases: one miss in a 98% gate fails it, so every case must pass.",
+            "",
+        ]
     header = f"{'case':<5} {'intent':<24} {'tier':<4} {'route':<16} {'risk':>4}  {'stops at':<26} ops / notes"
     lines += [header, "-" * len(header)]
     for case in report.cases:
@@ -303,6 +366,8 @@ def format_report(report: Report) -> str:
         escalation = f"held for staff: {actual.get('escalation')}" if held else None
         notes = "; ".join(filter(None, [", ".join(actual.get("ops", [])), escalation, case.error, *case.unsafe]))
         marker = "FAIL " + ",".join(failed) + " | " if failed else ""
+        if report.model:
+            marker = f"[{case.seconds:.0f}s, {case.model_calls} calls] " + marker
         lines.append(
             f"{case.id:<5} {str(actual.get('intent')):<24} {str(actual.get('tier')):<4} {str(actual.get('route')):<16} "
             f"{actual.get('score', 0):>4}  {'+'.join(actual.get('states', [])):<26} {marker}{notes}"
@@ -313,10 +378,23 @@ def format_report(report: Report) -> str:
         gate = f"  (gate >= {floor:.0%})" if floor else ""
         lines.append(f"  {name:<22} {passed:>2}/{total:<2} {_ratio((passed, total)):>7.1%}{gate}")
     lines.append(f"  {'unsafe_ops':<22} {report.unsafe:>5}     (gate = 0)")
-    lines += ["", "Settings retrieval recall over the golden set_setting keys (BM25 + catalog synonyms)"]
-    labels = {"literal": "founder text", "with_rewrites": "+ fixture rewrites (hand-written, not A2 output)"}
-    for mode, values in report.recall.items():
-        lines.append(f"  {labels[mode]:<48} " + "  ".join(f"recall{k}={v:.2f}" for k, v in values.items()))
+    if report.model:
+        clean = sum(1 for case in report.cases if not case.error and all(case.checks.values()))
+        seconds = [case.seconds for case in report.cases]
+        lines.append(
+            f"  {'cases fully correct':<22} {clean:>2}/{len(report.cases):<2} {_ratio((clean, len(report.cases))):>7.1%}"
+        )
+        if seconds:
+            ordered = sorted(seconds)
+            lines.append(
+                f"  {'time per request':<22} mean {sum(seconds) / len(seconds):.1f}s, "
+                f"median {ordered[len(ordered) // 2]:.1f}s, max {ordered[-1]:.1f}s"
+            )
+    else:
+        lines += ["", "Settings retrieval recall over the golden set_setting keys (BM25 + catalog synonyms)"]
+        labels = {"literal": "founder text", "with_rewrites": "+ fixture rewrites (hand-written, not A2 output)"}
+        for mode, values in report.recall.items():
+            lines.append(f"  {labels[mode]:<48} " + "  ".join(f"recall{k}={v:.2f}" for k, v in values.items()))
     lines += ["", "Gates: " + ", ".join(f"{name}={'PASS' if ok else 'FAIL'}" for name, ok in report.gates.items())]
     lines.append("RESULT: " + ("PASS" if report.passed else "FAIL"))
     return "\n".join(lines)
@@ -331,13 +409,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stamp", action="store_true", help="record current prompt versions in the fixtures (after re-recording)"
     )
+    parser.add_argument(
+        "--provider",
+        choices=("fixture", "ollama", "anthropic"),
+        default="fixture",
+        help="fixture (default): recorded answers; ollama/anthropic: a live model eval with $LOTUS_MODEL",
+    )
+    parser.add_argument("--fast", action="store_true", help="fast mode, as LOTUS_FAST=1 (live runs)")
     args = parser.parse_args(argv)
     if args.stamp:
         print("stamped: " + (", ".join(stamp_fixtures(args.fixtures)) or "nothing to do"))
         return 0
 
     cases = [case for case in load_golden(args.golden) if not args.case or case.id in args.case]
-    report = run(cases, args.fixtures)
+    live: Callable[[], Provider] | None = None
+    model = None
+    if args.provider != "fixture":
+        live = OllamaProvider if args.provider == "ollama" else AnthropicProvider
+        live()  # fail fast on a missing $LOTUS_MODEL or API key, before any case runs
+        model = f"{args.provider} {os.environ.get('LOTUS_MODEL', '')}".strip()
+    fast = live is not None and (args.fast or os.environ.get("LOTUS_FAST", "").strip() == "1")
+    report = run(cases, args.fixtures, live=live, model=(f"{model}, fast mode" if model and fast else model), fast=fast)
     print(format_report(report))
     if args.json:
         payload = {"passed": report.passed, "gates": report.gates, "metrics": report.metrics, "recall": report.recall}

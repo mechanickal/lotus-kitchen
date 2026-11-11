@@ -85,14 +85,15 @@ pipeline/wordpress/tests/run.sh
 ```bash
 pipeline/demo.sh                        # guided demo on recorded model answers
 pipeline/demo.sh --list                 # the 18 preset founder requests
-pipeline/e2e/run_e2e.sh                 # 75 steps against the real site, 22 of them attacks
+pipeline/e2e/run_e2e.sh                 # 74 steps against the real site, 22 of them attacks (75 with --evidence)
 ```
 
 ### 4. running the orchestrator tests and evals
 ```bash
 cd pipeline/orchestrator
-python -m pytest -q
+python -m pytest
 PYTHONPATH=src python -m lotus_pipeline.evals
+PYTHONPATH=src python -m lotus_pipeline.evals --provider ollama --fast   # same golden set on a live local model
 ```
 
 ## license
