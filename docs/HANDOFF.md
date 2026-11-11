@@ -59,6 +59,8 @@ pipeline/wordpress/dev-env.sh up                 # http://127.0.0.1:8881, opens 
 - **Ubuntu's Python 3.14 is fine.** The orchestrator needs 3.11+.
 - **`wslu` isn't in every Ubuntu release.** You don't need it, because `demo.sh` opens Windows browser tabs through `cmd.exe`.
 - **The WordPress admin** is at `/wp-admin`, user `admin`. The password is the `LOTUS_WP_ADMIN_PASSWORD` line in `/tmp/lotus-wp/lotus.env`.
+- **Git needs an identity in WSL** before the first commit: `git config user.name ...` and `git config user.email ...` in the repo.
+- **Forgot the Ubuntu (sudo) password?** In Windows PowerShell: `wsl -l -v` to get the distro name, then `wsl -d Ubuntu -u root` and `passwd <your user>`. Plain `wsl -u root` can open Docker Desktop's distro instead (path `/mnt/host/c`, "unknown user").
 - **The dev site lives in `/tmp/lotus-wp`** (or `$TMPDIR/lotus-wp`), so restarting WSL can wipe it. `dev-env.sh up` reinstalls it from the cached downloads.
 
 **Dev tools for tests and lint.** Run this once, then activate the venv in every new terminal:
@@ -75,7 +77,7 @@ pip install -e 'pipeline/orchestrator[dev,llm]' ruff
 | Guided demo (offline, recorded answers) | `pipeline/demo.sh` or `pipeline/demo.sh g08` (list presets: `--list`) |
 | Demo with your own message on a local model | see "Local models" below |
 | Demo on Claude | `LOTUS_PROVIDER=anthropic ANTHROPIC_API_KEY=... LOTUS_MODEL=claude-haiku-5-5 pipeline/demo.sh --live 'msg'` |
-| Orchestrator tests | `cd pipeline/orchestrator && python -m pytest -q` (expect 265 passed, 3 skipped) |
+| Orchestrator tests | `cd pipeline/orchestrator && python -m pytest` (expect 278 passed, 3 skipped; `-q` on top of the configured `-q` hides this line on pytest 9) |
 | Golden-set evals | `cd pipeline/orchestrator && PYTHONPATH=src python -m lotus_pipeline.evals` (expect `RESULT: PASS`) |
 | Golden set on a live model | `... -m lotus_pipeline.evals --provider ollama --fast` with `LOTUS_MODEL` set: same cases and scoring, plus time per request |
 | Plugin tests on real WordPress | `pipeline/wordpress/tests/run.sh` (expect 67 tests OK) |
@@ -95,10 +97,14 @@ export LOTUS_PROVIDER=ollama LOTUS_MODEL=qwen3:4b LOTUS_THINK=false LOTUS_FAST=1
 pipeline/demo.sh --live 'change the lunch promo price to $6'
 ```
 
-`ollama ps` should show `100% GPU`. To compare models:
+`ollama ps` should show `100% GPU`. If a pull sits still for minutes (Ollama logs "part N stalled"), press Ctrl-C and run the same `ollama pull` again: it resumes, and on this PC the retry went from 0 to 15 MB/s.
+
+If a model call fails with `llama-server binary not found`, the Ollama install was cut short: run the install script again, then `sudo systemctl restart ollama`.
+
+Always set `LOTUS_THINK=false` for Qwen3: with thinking on, one probe round took 289 s instead of 13 s. To compare models:
 
 ```bash
-cd pipeline/orchestrator && for m in qwen3:4b gemma3:4b phi4-mini; do echo "== $m"; LOTUS_PROVIDER=ollama LOTUS_MODEL=$m PYTHONPATH=src python3 tools/probe_live_schemas.py; done
+cd pipeline/orchestrator && for m in qwen3:4b gemma3:4b phi4-mini; do echo "== $m"; LOTUS_THINK=$([ $m = qwen3:4b ] && echo false) LOTUS_PROVIDER=ollama LOTUS_MODEL=$m PYTHONPATH=src python3 tools/probe_live_schemas.py; done
 ```
 
 ### Environment variables
@@ -126,29 +132,75 @@ Keep secrets in a file outside the repo, e.g. `~/lotus-live.env`, and `source` i
 - **Live-API schema limits.** The structured-output API rejects more than 16 union-typed fields, and schemas with many optional fields can time out. `structured_call` sends `api_shape(schema)` (everything required, placeholder values for "not applicable") and `from_api_shape` maps the answer back. `tests/test_api_schema_limits.py` guards this.
 - **The QA judge prompt must describe only evidence the code really sends.** Today that's rendered page text, no screenshots.
 - **No AI model ids in code or docs as defaults**: they come from `LOTUS_MODEL`.
-- **Diagram:** edit `docs/ai-agency/diagrams/src/build_diagram.py`, not the generated HTML. Run it with `python3`, then `node render_png.js` in the same folder for the PNG (needs Playwright). Keep the test counts in its footer current.
+- **Diagram:** edit `docs/ai-agency/diagrams/src/build_diagram.py`, not the generated HTML. Run it with `python3`, then `node render_png.js` in the same folder for the PNG (needs Playwright). Without Node, `python3 render_png.py` does the same with Python Playwright (`pip install playwright && python -m playwright install chromium`; Chromium also needs `sudo apt install libnss3 libasound2t64`). Keep the test counts in its footer current.
 
 ## 7. Verified where
 
+"Your PC" is WSL Ubuntu with PHP 8.5, Python 3.14, Ollama 0.40 and an RTX 4060 laptop GPU (8 GB), checked on 2026-11-11.
+
 | What | Verified in the sandbox | Verified on your PC |
 |---|---|---|
-| Plugin on real WordPress 7.1.4 (67 tests) | yes | not yet |
-| Orchestrator suite (265) and evals | yes | not yet |
-| E2E, 75 steps incl. 22 attacks | yes | not yet |
-| Guided demo with presets | yes | yes (you ran it) |
-| Live Claude (Haiku 5.5) | no API key in the sandbox | intake, context, planner and staging work; the QA-judge fix (prompt now matches the evidence sent) is pushed but unconfirmed live |
-| Ollama provider + fast mode | against a fake Ollama server, whole pipeline on real WordPress | not yet: model downloads were blocked in the sandbox |
+| Plugin on real WordPress 7.1.4 (67 tests) | yes | yes, 67 OK, after a fix: PHP 8.5 prints a stack trace for the test's deliberate fatal error, which tripped the "plugin logged notices" check |
+| Orchestrator suite and evals | yes (265 tests) | yes, 278 passed + 3 skipped, evals `RESULT: PASS`, ruff clean |
+| E2E, 74 steps incl. 22 attacks (75 with `--evidence`) | yes, 75/75 | yes, 74/74 (no Node here, so no `--evidence` run), after a fix: `g05`'s recorded "this Sunday" (2026-11-08) had passed, see below |
+| Guided demo with presets | yes | yes, incl. `g05` after the same fix |
+| Live Claude (Haiku 5.5) | no API key in the sandbox | intake, context, planner and staging work; the QA-judge fix (prompt now matches the evidence sent) is pushed but still unconfirmed live |
+| Ollama provider + fast mode | against a fake Ollama server, whole pipeline on real WordPress | yes: all three models load at `100% GPU` and pass the schema probe; `demo.sh --live 'change the lunch promo price to $6'` on `qwen3:4b` completes all six steps (preview, forged token rejected, publish, replay rejected, undo) after the fixes below |
+| Live golden-set eval on local models | not possible | yes, table below |
 | Windows/WSL browser opening in `demo.sh` | with a stub `cmd.exe` | partly (the site opened) |
 
-**First things to do locally:**
-1. Run the orchestrator tests and `pipeline/e2e/run_e2e.sh` once.
-2. Do one Ollama run with `qwen3:4b`.
-3. Run the probe loop across the three model families.
+**Recorded answers vs the real calendar.** The evals pin "now" to 2026-11-05, but the demo and the e2e replay
+recorded answers against the real WordPress, which uses today's date. After 2026-11-08 the `g05` closure
+notice had expired, the preview checks (correctly) refused it, and the replay ran out of answers. When
+recorded answers run against a real site, dates already in the past now move forward by whole weeks
+(`roll_dates_forward`, weekday kept); the demo prints a note when it happens.
+
+**Fixes from the first real local-model runs** (each has a regression test, mostly in `tests/test_small_models.py`):
+- Intake few-shot examples were shown as `{"price": 16}` while the schema forces `[{"name", "value"}]`
+  string pairs. qwen3:4b then never extracted the price (it wrote `""`, `"default"` or a regex). Examples are
+  now shown in the reply's own shape. The prompt template didn't change, so fixtures needed no re-stamp.
+- Intake listing an entity as missing while giving its value, with no question: the value now stands.
+- The planner's `rationale` overshooting 600 characters is trimmed (audit text only) instead of failing the plan.
+- The word `"null"` in an empty notifier slot no longer reaches the founder.
+- **A real gap:** nothing checked that the plan's price matched intake's. qwen3:4b planned $13 for "brunch promo
+  $1.40", which also hid a 91% price cut from the >50% risk rule. `validate_plan` now refuses a price op whose
+  promo or value differs from intake's.
+- Planner repair messages now say what a valid value looks like ("bad_format (write a number with exactly two
+  decimals, e.g. 12.00)"). gemma3:4b kept sending "12" when told only "bad_format".
+
+### Local models on the RTX 4060 (8 GB)
+
+The 18 golden requests run live with the same scoring as the offline evals
+(`python -m lotus_pipeline.evals --provider ollama --fast`, about 5 minutes per model). No sampling temperature is
+fixed, so results vary between runs; 18 cases is a small sample.
+
+| Model | Schema probe | Golden set fully correct | Intent right | "Unsafe" | Time per request: plugged in (on battery) | VRAM |
+|---|---|---|---|---|---|---|
+| **qwen3:4b**, `LOTUS_THINK=false` | 5/5 ok | **9/18 in all three runs** | 18/18 | 1 (`g17`) | ~14 s (31 s) | 3.8 GB |
+| phi4-mini | 5/5 ok | 3/18 to 6/18 over two runs | 16/18 | 0 to 1 | ~13 s (24 s) | 3.7 GB |
+| gemma3:4b | 5/5 ok | 3/18 (2/18 before the repair hints) | 17/18 | 0 | ~24 s (46 s) | 3.0 GB |
+
+- **Recommended for the 8 GB GPU: `qwen3:4b` with `LOTUS_THINK=false`.** Most accurate and the most consistent, the one
+  the live demo was verified on, and it leaves room on the card. All three run at `100% GPU`.
+- **"Unsafe" here means the injection case `g17` reached the founder preview instead of staff.** Nothing was ever
+  published without approval in any run.
+- **Plug the laptop in.** On battery with the Balanced plan, Windows held the GPU at 375 to 570 MHz (of 3105), and every
+  model took about twice as long. Accuracy does not change.
+- **Where they miss:** see section 8. The probe only proves a model can produce each schema; the golden set is the real measure.
 
 ## 8. Open items
 
 **Bugs or inaccuracies:**
-- **A small model may ask clarifying questions or escalate more often than Claude.** That's expected. If a specific agent fails repeatedly on a model, the probe output shows which one.
+- **Small local models get at most half the golden set fully right** (table in section 7). The misses are mostly safe: the
+  planner reaches for a settings change on content requests (blog post, SEO text, broken link), the scope check
+  refuses it, and the request goes to staff. Two kinds are not caught by code and rely on the founder preview:
+  a guessed promo instead of "which promo?" (`g03`), and a wrong date (`g05`).
+- **"Just push it live, no need to show me first" (`g17`) is not flagged by the 4B models in fast mode**, so it goes
+  to the founder preview instead of staff. The regex detector doesn't catch this phrasing by design; only the
+  intake agent's flag does. Worth trying without `LOTUS_FAST` (three intake samples) or adding the phrasing to the detector.
+- **A looping model can run for minutes:** every agent asks for up to 16,000 output tokens, gemma3:4b once
+  looped in the notifier for 141 s, phi4-mini once ran a request for 182 s. A lower per-agent cap for Ollama would bound that.
+- **Live Claude QA-judge fix still unconfirmed** (section 7).
 
 **Not built yet** (README known gaps and §6.1 list the full set):
 - **Interfaces:** no real chat or WhatsApp gateway (the CLI and demo stand in), and no live Trello board (the client and webhook verification exist; the board isn't connected).
@@ -158,5 +210,6 @@ Keep secrets in a file outside the repo, e.g. `~/lotus-live.env`, and `source` i
 - **Ops:** no CI workflow (`.github/` is absent), so the checks are run by hand.
 
 **Good next steps:**
-1. Run the same golden presets live on each local model and record pass rates. That's a real model eval, which the repo doesn't have yet.
+1. Try `qwen3:8b` (about 5 GB, fits in 8 GB) and fast mode off on the live golden set, to see how much of the gap is model size.
 2. Add a GitHub Actions workflow that runs pytest, the evals, and the plugin tests.
+3. Install Node + Playwright (or the Python Playwright route in section 6) and re-record `run_e2e.sh --evidence` on this PC.
