@@ -58,8 +58,24 @@ class PlannerAgent:
             schema=PLAN_SCHEMA,
             check=check,
             prompt_version=self._prompts.version("a1-planner"),
+            normalize=trim_rationale,
         )
         return from_dict(Plan, result.data), result.repaired
+
+
+RATIONALE_MAX = PLAN_SCHEMA["properties"]["rationale"]["maxLength"]
+
+
+def trim_rationale(data: object) -> object:
+    """Cuts an over-long rationale at a word boundary instead of failing the plan.
+
+    The rationale is audit text: it never reaches the compiler or the site. maxLength is not sent to
+    the model (the API rejects it), and small local models overshoot it, sometimes even in the repair.
+    """
+    if isinstance(data, dict) and isinstance(data.get("rationale"), str) and len(data["rationale"]) > RATIONALE_MAX:
+        cut = data["rationale"][: RATIONALE_MAX - 1].rsplit(" ", 1)[0]
+        data["rationale"] = cut.rstrip(" ,;:") + "…"
+    return data
 
 
 def evidence(targets: Targets) -> dict:

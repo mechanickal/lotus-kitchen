@@ -216,7 +216,7 @@ def api_shape(schema: dict[str, Any]) -> dict[str, Any]:
 def from_api_shape(data: Any, schema: dict[str, Any]) -> Any:
     """Undo api_shape(): "does not apply" values of nullable properties become None again.
 
-    Strings "" and lists [] become None; integers below the local minimum (or below 0 when there is
+    Strings "" (or the words "null"/"none") and lists [] become None; integers below the local minimum (or below 0 when there is
     none, i.e. the -1 sentinel) become None. Anything else is returned unchanged for validation.
     """
     inner = _null_branch(schema)
@@ -224,7 +224,8 @@ def from_api_shape(data: Any, schema: dict[str, Any]) -> Any:
         kind = inner.get("type")
         if data is None or schema.get(_KEEP_NULL):
             return data
-        if kind == "string" and data == "":
+        # Small models sometimes spell "does not apply" out as the word null; it is never a real value here.
+        if kind == "string" and isinstance(data, str) and data.strip().lower() in ("", "null", "none"):
             return None
         if kind == "array" and data == []:
             return None

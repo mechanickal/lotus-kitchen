@@ -102,6 +102,32 @@ PLAN_SCOPE: dict[str, PlanScope] = {
 _NUMBER_TEXT = re.compile(r"(?:S?\$|SGD)?\s*(\d{1,6}(?:,\d{3})*(?:\.\d+)?)")
 
 
+def intake_api_shape(data: dict[str, Any]) -> dict[str, Any]:
+    """The inverse of normalize_intake: an INTAKE_SCHEMA answer written the way the model must reply.
+
+    Few-shot examples are shown in this shape. Shown as {"price": 16} while the schema demands
+    [{"name": "price", "value": "16"}], small local models filled the pairs with "" or a format
+    description instead of the founder's value.
+    """
+
+    def text(value: Any) -> str:
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return "" if value is None else str(value)
+
+    return {
+        **data,
+        "requests": [
+            {
+                **request,
+                "entities": [{"name": name, "value": text(value)} for name, value in request["entities"].items()],
+                "clarifying_question": request.get("clarifying_question") or "",
+            }
+            for request in data["requests"]
+        ],
+    }
+
+
 def normalize_intake(data: Any) -> Any:
     """Rebuild the INTAKE_SCHEMA shape from an INTAKE_API_SCHEMA answer; leave anything else alone.
 
@@ -122,6 +148,19 @@ def normalize_intake(data: Any) -> Any:
             }
         if request.get("clarifying_question") == "":
             request["clarifying_question"] = None
+        given = request.get("entities")
+        if (
+            not request.get("clarifying_question")
+            and isinstance(given, dict)
+            and isinstance(request.get("missing"), list)
+        ):
+            # Listed as missing yet given a value, with no question to ask: a slip small models make.
+            # The value stands (A5 reads it back to the founder); with a question, the model still asks.
+            request["missing"] = [
+                name
+                for name in request["missing"]
+                if given.get(name) is None or (isinstance(given[name], str) and not given[name].strip())
+            ]
         if not isinstance(request.get("entities"), dict):
             continue
         spec = INTENTS.get(request.get("intent"), {})

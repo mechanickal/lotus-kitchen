@@ -19,7 +19,7 @@ from typing import Any
 
 from ..catalog import Catalog
 from ..config import Clock, Tenant
-from ..intents import INTENTS, check_intake, normalize_intake
+from ..intents import INTENTS, check_intake, intake_api_shape, normalize_intake
 from ..llm import Provider
 from ..models import ChangeRequest, IntakeResult, structured_call
 from ..prompts import PromptLibrary, spotlight
@@ -83,7 +83,11 @@ class IntakeAgent:
             "now_local": local.strftime("%A %d %B %Y, %H:%M (%Y-%m-%d)"),
             "settings_catalog_compact": self._catalog.compact(),
             "few_shots": [
-                {"input": example.prompt_input(), "output_json": json.dumps(example.output, ensure_ascii=False)}
+                # In the reply's own shape (INTAKE_API_SCHEMA), not the internal one the memory stores.
+                {
+                    "input": example.prompt_input(),
+                    "output_json": json.dumps(intake_api_shape(example.output), ensure_ascii=False),
+                }
                 for example in examples
             ],
         }
