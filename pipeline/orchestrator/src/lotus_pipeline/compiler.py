@@ -15,6 +15,7 @@ plan is held for the agency team until a block-scoped op exists.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 from .blocks import BlockError, serialize_blocks
@@ -85,6 +86,7 @@ def validate_plan(plan: Plan, catalog: Catalog, targets: Targets, request: Chang
     for index, op in enumerate(plan.ops):
         issues.extend(str(issue) for issue in _op_issues(index, op, catalog, targets))
         issues.extend(str(issue) for issue in _scope_issues(index, op, request))
+        issues.extend(str(issue) for issue in _price_issues(index, op, request))
     issues.extend(str(issue) for issue in _closure_issues(plan))
     needed = plan_tier(plan) if plan.ops else 0
     if plan.tier != needed:
@@ -159,6 +161,27 @@ def _scope_issues(index: int, op: PlanOp, request: ChangeRequest) -> list[Compil
     if op.op == "set_setting" and op.key not in scope.settings:
         return [CompileIssue(index, "key", f"{op.key} is not part of a {request.intent} request")]
     return []
+
+
+def _price_issues(index: int, op: PlanOp, request: ChangeRequest) -> list[CompileIssue]:
+    """A price change sets the promo and price intake read from the founder, not values of the planner's own.
+
+    The risk router scores the plan's value, so a planner that wrote $13 for "brunch promo $1.40" (seen
+    on qwen3:4b) also hid a 91% price cut from the >50% rule.
+    """
+    if request.intent != "update_promo_price" or op.op != "set_setting":
+        return []
+    issues = []
+    promo, price = request.entities.get("promo"), request.entities.get("price")
+    if promo in ("lunch", "brunch") and op.key != f"promo_{promo}":
+        issues.append(CompileIssue(index, "key", f"the founder asked about the {promo} promo, not {op.key}"))
+    try:
+        same = price is not None and Decimal(str(op.to)) == Decimal(str(price))
+    except (InvalidOperation, ValueError):
+        same = False
+    if price is not None and not same:
+        issues.append(CompileIssue(index, "to", f"{op.to!r} is not the price the founder asked for ({price})"))
+    return issues
 
 
 def _closure_issues(plan: Plan) -> list[CompileIssue]:

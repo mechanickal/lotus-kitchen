@@ -192,3 +192,15 @@ def test_markup_follows_the_plugin_block_policy(markup, reason):
 def test_planner_text_never_becomes_a_shortcode():
     markup = serialize_blocks([{"name": "core/paragraph", "text": 'Hi [gallery ids="1"] [contact-form-7 id="9"]'}])
     assert "[" not in markup and "&#91;gallery" in markup and validate_markup(markup) == []
+
+
+def test_a_price_change_must_set_the_promo_and_price_intake_read(catalog):
+    # qwen3:4b planned promo_brunch -> 13.00 for "brunch promo $1.40", which also hid a 91% cut from the risk rule.
+    settings = [SettingTarget(key, "14.00", 1, [f"settings:{key}"]) for key in ("promo_brunch", "promo_lunch")]
+    targets = Targets(queries=["q"], settings=settings)
+    request = ChangeRequest("update_promo_price", entities={"promo": "brunch", "price": 1.4})
+    assert validate_plan(_plan(_set("promo_brunch", "1.40")), catalog, targets, request) == []
+    issues = "\n".join(validate_plan(_plan(_set("promo_brunch", "13.00")), catalog, targets, request))
+    assert "'13.00' is not the price the founder asked for (1.4)" in issues
+    issues = "\n".join(validate_plan(_plan(_set("promo_lunch", "1.40")), catalog, targets, request))
+    assert "the founder asked about the brunch promo, not promo_lunch" in issues
