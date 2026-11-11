@@ -204,3 +204,20 @@ def test_a_price_change_must_set_the_promo_and_price_intake_read(catalog):
     assert "'13.00' is not the price the founder asked for (1.4)" in issues
     issues = "\n".join(validate_plan(_plan(_set("promo_lunch", "1.40")), catalog, targets, request))
     assert "the founder asked about the brunch promo, not promo_lunch" in issues
+
+
+def test_planner_repair_messages_say_what_a_valid_value_looks_like(catalog):
+    # A bare "bad_format" told gemma3:4b nothing; it repeated "12" where the catalog needs "12.00".
+    targets = Targets(queries=["q"], settings=[SettingTarget("promo_lunch", "10.00", 1, ["settings:promo_lunch"])])
+    request = ChangeRequest("update_promo_price", entities={"promo": "lunch", "price": 12})
+    issues = "\n".join(validate_plan(_plan(_set("promo_lunch", "12")), catalog, targets, request))
+    assert "ops[0].to: bad_format (write a number with exactly two decimals, e.g. 12.00)" in issues
+
+
+def test_an_out_of_scope_op_gets_one_message_not_three(catalog):
+    targets = Targets(
+        queries=["q"], settings=[SettingTarget("promo_lunch_note", "x", 1, ["settings:promo_lunch_note"])]
+    )
+    request = ChangeRequest("update_promo_price", entities={"promo": "lunch", "price": 12})
+    issues = validate_plan(_plan(_set("promo_lunch_note", "Main plus drink. $12")), catalog, targets, request)
+    assert issues == ["ops[0].key: promo_lunch_note is not part of a update_promo_price request"]

@@ -163,6 +163,24 @@ def _scope_issues(index: int, op: PlanOp, request: ChangeRequest) -> list[Compil
     return []
 
 
+def _with_hint(reason: str, setting: Any) -> str:
+    """A reason code plus what a valid value looks like, for the planner's repair round.
+
+    A bare "bad_format" told gemma3:4b nothing, and it repeated "12" for a setting that needs "12.00".
+    The codes themselves stay as they are: the plugin contract shares them.
+    """
+    hints = {
+        "bad_format": "write a number with exactly two decimals, e.g. 12.00" if setting.type == "decimal" else "",
+        "out_of_range": f"allowed: {setting.minimum} to {setting.maximum}" if setting.type == "decimal" else "",
+        "bad_date": "write the date as YYYY-MM-DD",
+        "too_long": f"at most {setting.max_length} characters" if setting.max_length else "",
+        "html_not_allowed": "plain text only, no < or >",
+        "empty_not_allowed": "the value cannot be empty",
+    }
+    hint = hints.get(reason, "")
+    return f"{reason} ({hint})" if hint else reason
+
+
 def _price_issues(index: int, op: PlanOp, request: ChangeRequest) -> list[CompileIssue]:
     """A price change sets the promo and price intake read from the founder, not values of the planner's own.
 
@@ -171,6 +189,8 @@ def _price_issues(index: int, op: PlanOp, request: ChangeRequest) -> list[Compil
     """
     if request.intent != "update_promo_price" or op.op != "set_setting":
         return []
+    if op.key not in PLAN_SCOPE[request.intent].settings:
+        return []  # _scope_issues already refuses it
     issues = []
     promo, price = request.entities.get("promo"), request.entities.get("price")
     if promo in ("lunch", "brunch") and op.key != f"promo_{promo}":
@@ -218,7 +238,8 @@ def _op_issues(index: int, op: PlanOp, catalog: Catalog, targets: Targets) -> li
     if op.op == "set_setting":
         if not catalog.live(op.key or ""):
             return issues + [CompileIssue(index, "key", f"{op.key!r} is not a live catalog setting")]
-        issues += [CompileIssue(index, "to", reason) for reason in catalog.validate(op.key, op.to)]
+        setting = catalog.live(op.key or "")
+        issues += [CompileIssue(index, "to", _with_hint(reason, setting)) for reason in catalog.validate(op.key, op.to)]
         # Cite-or-abstain: the setting must be one retrieval found, not just one the planner names.
         if op.key not in {target.key for target in targets.settings}:
             issues.append(CompileIssue(index, "key", f"{op.key} was not found by the context agent"))
