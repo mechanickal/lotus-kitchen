@@ -25,18 +25,18 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from lotus_pipeline import approval, paths, theme
+from lotus_pipeline import approval, paths
 from lotus_pipeline.canonical import changeset_sha256
 from lotus_pipeline.catalog import Catalog
 from lotus_pipeline.checks import meta_description
 from lotus_pipeline.compiler import CompileError, compile_plan
 from lotus_pipeline.config import Secrets, SystemClock, Tenant
 from lotus_pipeline.fake_wp import seed_posts
-from lotus_pipeline.llm import FixtureProvider, load_fixture
+from lotus_pipeline.llm import FixtureProvider, load_fixture, roll_dates_forward
 from lotus_pipeline.models import Plan, PlanOp, StagedChangeset
 from lotus_pipeline.pipeline import Pipeline
 from lotus_pipeline.signing import HEADER_KEY_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, KEY_ID, sign
@@ -188,22 +188,26 @@ class E2E:
         changeset = record.changeset
         try:
             by_key = {op["key"]: op["to"] for op in changeset.ops}
+            today = self.tenant.local_now(SystemClock()).date()
+            until = by_key.get("closure_until", "")
             self.report.expect(
-                "compiled ops: closure + closure_until 2026-11-08",
-                set(by_key) == {"closure", "closure_until"} and by_key["closure_until"] == "2026-11-08",
+                f"compiled ops: closure + closure_until {until} (a Sunday, today or later)",
+                set(by_key) == {"closure", "closure_until"}
+                and until >= today.isoformat()
+                and date.fromisoformat(until).weekday() == 6,
                 by_key.get("closure", ""),
             )
-            today = self.tenant.local_now(SystemClock()).date()
-            shown = theme.closure_active(by_key["closure"], by_key["closure_until"], today)
-            where = "on the home page and in the footer" if shown else "hidden: its last day has passed"
-            expected = [by_key["closure"]] * 2 if shown else []
+            expected = [by_key["closure"]] * 2
             self.report.expect(
-                f"preview: notice {where} (today {today}, last day 2026-11-08)",
+                f"preview: notice on the home page and in the footer (today {today}, last day {until})",
                 _notices(self.wp.fetch(changeset.preview_url).text) == expected,
             )
             self.report.expect("live home page has no notice yet", _notices(self.fetch("/").text) == [])
             record = self.approve(pipeline, record)
-            self.report.expect(f"after publish: live notice {where}", _notices(self.fetch("/").text) == expected)
+            self.report.expect(
+                "after publish: live notice on the home page and in the footer",
+                _notices(self.fetch("/").text) == expected,
+            )
             pipeline.undo(record.cr_id, actor="founder:owner")
             live = self.wp.get_settings()
             self.report.expect(
@@ -459,7 +463,8 @@ class E2E:
 
     def submit(self, case_id: str, *, replan: dict[str, list] | None = None) -> tuple[Pipeline, Any]:
         """Runs a golden request until it waits for the founder; `replan` adds outputs for a second round."""
-        fixtures = load_fixture(case_id)
+        # The real site renders with today's date; recorded dates that are already past move forward by weeks.
+        fixtures, _ = roll_dates_forward(load_fixture(case_id), self.tenant.local_now(SystemClock()).date())
         for agent, outputs in (replan or {}).items():
             fixtures[agent] = fixtures[agent] + outputs
         pipeline = Pipeline(

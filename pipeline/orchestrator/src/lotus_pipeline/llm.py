@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -23,6 +24,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -296,6 +298,45 @@ def load_fixture(case_id: str, directory: Path | None = None) -> dict[str, Any]:
     if not path.is_file():
         raise FixtureMissing(f"no fixture file {path}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+_ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
+
+
+def roll_dates_forward(fixture: dict[str, Any], today: date) -> tuple[dict[str, Any], int]:
+    """Moves a fixture's dates forward by whole weeks if any of them is already before `today`.
+
+    Fixtures are recorded against the golden case's fixed "now" (the evals pin that clock). Replayed against a
+    real site, which renders with the real calendar, "closed this Sunday" can already be over, and the preview
+    checks rightly refuse a notice that would never show. Every date moves by the same number of weeks, so
+    weekdays and the gaps between dates stay as recorded; "2026-11-08" and its "8 Nov" wording both move.
+    Returns the (possibly new) fixture and the number of days moved (0 when nothing was in the past).
+    """
+    text = json.dumps(fixture, ensure_ascii=False)
+    dates = set()
+    for match in _ISO_DATE.finditer(text):
+        try:
+            dates.add(date(*map(int, match.groups())))
+        except ValueError:
+            continue
+    past = [d for d in dates if d < today]
+    if not past:
+        return fixture, 0
+    shift = timedelta(weeks=-(-(today - min(past)).days // 7))
+    # One pass per pattern, so a date moved onto another recorded date is not moved twice.
+    iso = {d.isoformat(): (d + shift).isoformat() for d in dates}
+    text = _ISO_DATE.sub(lambda m: iso.get(m.group(0), m.group(0)), text)
+    wording = {_day_month(d): _day_month(d + shift) for d in dates}
+    pattern = "|".join(re.escape(w) for w in sorted(wording, key=len, reverse=True))
+    text = re.sub(rf"(?<!\d)({pattern})(?![a-z])", lambda m: wording[m.group(1)], text)
+    return json.loads(text), shift.days
+
+
+def _day_month(d: date) -> str:
+    return f"{d.day} {_MONTHS[d.month - 1]}"
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 @contextmanager

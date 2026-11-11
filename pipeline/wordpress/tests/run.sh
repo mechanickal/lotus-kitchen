@@ -43,7 +43,10 @@ step "integration tests"
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover --start-directory "$HERE" --pattern 'test_*.py' --verbose
 
 step "PHP notices from the plugin"
-if [[ -f "$LOTUS_WP_DIR/debug.log" ]] && tail -n "+$((log_lines_before + 1))" "$LOTUS_WP_DIR/debug.log" | grep -F "lotus-pipeline"; then
+# PHP 8.5+ appends a stack trace to fatal errors. The deliberate fatal from dev/test-hooks.php passes through
+# plugin frames, so match only the log entries themselves, not the "#N ..." frame lines under them.
+if [[ -f "$LOTUS_WP_DIR/debug.log" ]] && tail -n "+$((log_lines_before + 1))" "$LOTUS_WP_DIR/debug.log" \
+  | grep -v -E '^(#[0-9]+ |Stack trace:)' | grep -F "lotus-pipeline"; then
   echo "the plugin logged PHP warnings or notices (above)" >&2
   exit 1
 fi

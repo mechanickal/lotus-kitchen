@@ -30,7 +30,15 @@ from .catalog import Catalog
 from .config import FixedClock, Secrets, SystemClock, Tenant
 from .evals.runner import golden_now
 from .fake_wp import FakeWordPress, connect, load_site, save_site
-from .llm import AnthropicProvider, FixtureProvider, OllamaProvider, Provider, ProviderError
+from .llm import (
+    AnthropicProvider,
+    FixtureProvider,
+    OllamaProvider,
+    Provider,
+    ProviderError,
+    load_fixture,
+    roll_dates_forward,
+)
 from .pipeline import Pipeline, TransitionEvent
 from .state import CommandRejected, Record, State, Store
 from .trello import InMemoryTrello
@@ -134,6 +142,15 @@ class Session:
         if self.provider_name == "fixture" and not self.case:
             # approve/rollback/audit only call a model to re-plan after drift; without a case that fails loudly.
             return FixtureProvider("(no case)", fixtures={})
+        if self.provider_name == "fixture" and self.fake is None:
+            # A real site renders with today's date, not the golden case's pinned "now".
+            fixture, days = roll_dates_forward(load_fixture(self.case), DEMO_TENANT.local_now(self.clock).date())
+            if days:
+                print(
+                    f"note: {self.case} recorded dates moved {days // 7} week(s) forward to stay in the future",
+                    file=sys.stderr,
+                )
+            return FixtureProvider(self.case, fixtures=fixture)
         return _provider(self.provider_name, self.case)
 
     def save(self) -> None:
