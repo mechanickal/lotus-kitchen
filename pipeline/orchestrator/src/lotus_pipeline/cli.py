@@ -24,6 +24,7 @@ import sys
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from . import approval
 from .catalog import Catalog
@@ -41,6 +42,7 @@ from .llm import (
 )
 from .pipeline import Pipeline, TransitionEvent
 from .state import CommandRejected, Record, State, Store
+from .theme import price as theme_price
 from .trello import InMemoryTrello
 from .wp_client import WordPressClient, WordPressError
 
@@ -66,6 +68,7 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--wp", default="fake", help="'fake' or the site URL")
         p.add_argument("--rest-style", choices=("pretty", "plain"), default="pretty")
         p.add_argument("--state-dir", type=Path, default=_default_state_dir())
+        p.add_argument("--brief", action="store_true", help="plain-language progress instead of raw state transitions")
 
     demo = sub.add_parser("demo", help="run one founder request until it waits for a human")
     demo.add_argument("text")
@@ -124,6 +127,7 @@ class Session:
             self.clock = SystemClock()
             self.secrets = Secrets.from_env()
             wp = WordPressClient(args.wp, self.secrets.pipeline, rest_style=args.rest_style)
+        self.brief = getattr(args, "brief", False)
         self.board = InMemoryTrello()
         self.pipeline = Pipeline(
             provider=self._provider(),
@@ -134,7 +138,7 @@ class Session:
             secrets_=self.secrets,
             clock=self.clock,
             projector=self.board,
-            on_event=_print_event,
+            on_event=BriefPrinter(self.catalog) if getattr(args, "brief", False) else _print_event,
             fast=os.environ.get("LOTUS_FAST", "").strip() == "1",
         )
 
@@ -167,7 +171,8 @@ class Session:
 
 def _demo(args: argparse.Namespace) -> int:
     session = Session(args, args.provider, args.case)
-    print(f'Founder: "{args.text}"')
+    if not args.brief:
+        print(f'Founder: "{args.text}"')
     records = session.pipeline.submit(args.text, case_id=args.case)
     for record in records:
         _print_outcome(session, record)
@@ -187,7 +192,7 @@ def _approve(args: argparse.Namespace) -> int:
     session = Session(args)
     record = session.pipeline.approve(args.cr_id, args.token)
     session.save()
-    print(f"{record.cr_id} is {record.state.value}")
+    _print_state(session, record)
     return 0 if record.state is State.LIVE else 1
 
 
@@ -195,8 +200,15 @@ def _rollback(args: argparse.Namespace) -> int:
     session = Session(args)
     record = session.pipeline.undo(args.cr_id, actor="founder")
     session.save()
-    print(f"{record.cr_id} is {record.state.value}")
+    _print_state(session, record)
     return 0
+
+
+def _print_state(session: Session, record: Record) -> None:
+    if session.brief:
+        print(f"Change request {record.cr_id}: {_STATE_WORDS.get(record.state, record.state.value)}")
+    else:
+        print(f"{record.cr_id} is {record.state.value}")
 
 
 def _audit(args: argparse.Namespace) -> int:
@@ -217,6 +229,9 @@ def _print_event(event: TransitionEvent) -> None:
 
 def _print_outcome(session: Session, record: Record) -> None:
     record = session.pipeline.store.get(record.cr_id)
+    if session.brief:
+        _print_brief_outcome(session, record)
+        return
     print(f"\n{record.cr_id}: {record.state.value}  (Trello list: {session.board.cards.get(record.cr_id)})")
     if record.request:
         print(f"Intake: {record.request.intent} {json.dumps(record.request.entities, ensure_ascii=False)}")
@@ -228,6 +243,94 @@ def _print_outcome(session: Session, record: Record) -> None:
         print(f"Waiting for agency staff: {record.escalation}")
     for message in (m for m in session.pipeline.outbox if m.cr_id == record.cr_id):
         print("\nMessage to founder:\n  " + message.text.replace("\n", "\n  "))
+
+
+_ROUTES = {"founder_preview": "founder preview", "agency_review": "agency staff", "clarify": "ask the founder"}
+
+
+def _print_brief_outcome(session: Session, record: Record) -> None:
+    print(f"\nChange request {record.cr_id}: {_STATE_WORDS.get(record.state, record.state.value)}")
+    if record.risk and record.risk.route != "clarify":
+        route = _ROUTES.get(record.risk.route, record.risk.route)
+        print(f"Risk {record.risk.score}/100, goes to {route} (tier {record.risk.tier})")
+        for signal in record.risk.signals:
+            print(f"  +{signal.points} {signal.detail}")
+    if record.escalation:
+        print(f"Waiting for agency staff: {record.escalation}")
+    for message in (m for m in session.pipeline.outbox if m.cr_id == record.cr_id):
+        print("\nMessage to founder:\n  " + message.text.replace("\n", "\n  "))
+
+
+_STATE_WORDS = {
+    State.CLARIFYING: "waiting for the founder's answer",
+    State.AGENCY_REVIEW: "waiting for agency staff",
+    State.FOUNDER_PREVIEW: "preview ready, waiting for the founder's approval",
+    State.LIVE: "live on the site",
+    State.ROLLED_BACK: "rolled back",
+    State.CANCELLED: "cancelled",
+    State.EXPIRED: "expired",
+}
+
+
+class BriefPrinter:
+    """Prints each lifecycle step as one plain sentence (for demos), instead of raw transitions."""
+
+    def __init__(self, catalog: Catalog):
+        self._catalog = catalog
+
+    def __call__(self, event: TransitionEvent) -> None:
+        for line in self.lines(event):
+            print(line)
+
+    def lines(self, event: TransitionEvent) -> list[str]:
+        d, target, source = event.detail, event.target, event.source
+        if target is State.RECEIVED:
+            return ["  + request received"]
+        if target is State.PLANNED:
+            if source is State.RECEIVED:
+                values = ", ".join(f"{k} {_num(v)}" for k, v in (d.get("entities") or {}).items() if k != "currency")
+                intent = str(d.get("intent", "")).replace("_", " ")
+                return [f"  + understood: {intent}" + (f" ({values})" if values else "")]
+            if source is State.QA:
+                return [f"  ~ the checks asked for a fix, planning again (try {d.get('retry')}): {d.get('hint', '')}"]
+            return ["  ~ planning again: " + str(d.get("reason", "the site or the request changed"))]
+        if target is State.STAGED:
+            return ["  + staged on WordPress (not live yet):"] + [f"      {self._op(op)}" for op in d.get("ops", [])]
+        if target is State.QA:
+            return ["  . checking the preview"]
+        if target is State.FOUNDER_PREVIEW:
+            return ["  + checks passed, preview ready for the founder"]
+        if target is State.AGENCY_REVIEW:
+            return [f"  ! sent to agency staff: {d.get('reason', '')}"]
+        if target is State.CLARIFYING:
+            return ["  ? the founder needs to answer a question first"]
+        if target is State.PUBLISHING:
+            return ["  + founder approved, publishing"]
+        if target is State.LIVE:
+            return ["  + live on the site (smoke test passed)"]
+        if target is State.ROLLED_BACK:
+            return [f"  ~ rolled back ({d.get('reason', '')})"]
+        return [f"  {target.value}"]
+
+    def _op(self, op: dict[str, Any]) -> str:
+        if op.get("op") == "set_setting":
+            setting = self._catalog.live(op.get("key", ""))
+            label = setting.label if setting else op.get("key")
+            return f"{label}: {self._value(setting, op.get('from'))} -> {self._value(setting, op.get('to'))}"
+        if op.get("op") == "set_post_meta":
+            return f"SEO description of post {op.get('post_id')}"
+        if op.get("op") == "upsert_post_blocks":
+            return f"content of post {op.get('post_id')}"
+        return str(op.get("op"))
+
+    @staticmethod
+    def _value(setting: Any, value: Any) -> str:
+        if value in (None, ""):
+            return "(empty)"
+        if setting is not None and setting.type == "decimal":
+            return theme_price(str(value)) or str(value)
+        text = str(value)
+        return f'"{text}"' if len(text) <= 40 else f'"{text[:37]}..."'
 
 
 def _provider(name: str, case: str | None) -> Provider:
@@ -252,3 +355,8 @@ def _default_state_dir() -> Path:
 def _short(value: object) -> str:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     return text if len(text) <= 70 else text[:67] + "..."
+
+
+def _num(value: Any) -> Any:
+    """12.0 -> 12 for display; anything else unchanged."""
+    return int(value) if isinstance(value, float) and value.is_integer() else value

@@ -74,6 +74,14 @@ Presets replay a recorded model answer for that exact request. They need no API 
 because of the venue's wifi. Presets routed to `clarify` or `agency_review` stop after step 2 on purpose,
 which shows the risk routing. Rehearse without pauses with `LOTUS_DEMO_AUTO=1 pipeline/demo.sh g01`.
 
+### Handy switches
+
+- `pipeline/demo.sh --live` with no message asks you to type one, so `$6` needs no quoting.
+- The live site opens in a browser tab only the first time; later runs say to refresh that tab, and only the new
+  preview link opens. `pipeline/demo.sh --no-open` (or `LOTUS_DEMO_OPEN=0`) never opens tabs and just prints links.
+- Progress is printed as plain sentences ("understood", "staged on WordPress", "checks passed").
+  `LOTUS_DEMO_VERBOSE=1` shows the raw state transitions instead; the CLI's `--brief` flag gives the plain version.
+
 ### Your own messages (live model)
 
 Free-form messages need a real model. You need a Claude API key from <https://console.anthropic.com>

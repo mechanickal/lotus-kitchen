@@ -5,8 +5,12 @@
 #   PORT=8890 pipeline/demo.sh             # another port
 #   pipeline/demo.sh --list                # the 18 preset founder requests
 #   pipeline/demo.sh g05                   # run preset g05 ("we're closed this sunday ...")
-#   pipeline/demo.sh --live "any message"  # real model; LOTUS_PROVIDER=ollama (local, e.g. qwen3:4b) or anthropic
-#                                          # (default; needs ANTHROPIC_API_KEY and the anthropic package), plus LOTUS_MODEL
+#   pipeline/demo.sh --live                # real model: type the founder message when asked
+#   pipeline/demo.sh --live 'any message'  # or give it up front (single quotes keep "$6" intact)
+#                                          # LOTUS_PROVIDER=ollama (local, e.g. qwen3:4b) or anthropic (default;
+#                                          # needs ANTHROPIC_API_KEY and the anthropic package), plus LOTUS_MODEL
+#   pipeline/demo.sh --no-open             # never open browser tabs, only print the links
+#   LOTUS_DEMO_VERBOSE=1 pipeline/demo.sh  # raw state transitions instead of plain sentences
 #   LOTUS_DEMO_AUTO=1 pipeline/demo.sh     # no pauses (rehearsal / CI)
 #
 # Needs PHP 8.0+ with pdo_sqlite, git, curl and Python 3.11+. Preset mode needs no pip
@@ -20,13 +24,21 @@ DEV="$ROOT/pipeline/wordpress/dev-env.sh"
 GOLDEN="$ROOT/docs/ai-agency/rag/lotus-kitchen/golden-requests.jsonl"
 CASE="${LOTUS_DEMO_CASE:-g01}"
 LIVE=""
-case "${1:-}" in
-  --list|-l) LIST=1 ;;
-  --live) LIVE=1; REQUEST="${2:?usage: pipeline/demo.sh --live \"founder message\"}" ;;
-  -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
-  "") ;;
-  *) CASE="$1" ;;
-esac
+REQUEST=""
+OPEN=1
+[[ "${LOTUS_DEMO_OPEN:-1}" == 0 ]] && OPEN=""
+while (($#)); do
+  case "$1" in
+    --list|-l) LIST=1 ;;
+    --live) LIVE=1; if (($# > 1)) && [[ "$2" != --* ]]; then REQUEST="$2"; shift; fi ;;
+    --no-open) OPEN="" ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    *) CASE="$1" ;;
+  esac
+  shift
+done
+BRIEF=(--brief)
+[[ -n "${LOTUS_DEMO_VERBOSE:-}" ]] && BRIEF=()
 
 step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
@@ -37,12 +49,23 @@ pause() {
 }
 open_url() {
   note "$1"
-  [[ -n "${LOTUS_DEMO_AUTO:-}" ]] && return 0
+  [[ -n "${LOTUS_DEMO_AUTO:-}" || -z "$OPEN" ]] && return 0
   if command -v wslview >/dev/null 2>&1; then wslview "$1" >/dev/null 2>&1 || true          # WSL (wslu)
   elif command -v cmd.exe >/dev/null 2>&1; then cmd.exe /c start "" "${1//&/^&}" >/dev/null 2>&1 || true  # WSL fallback
   elif command -v open >/dev/null 2>&1; then open "$1"                                       # macOS
   elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
   fi
+}
+# The live site opens in a tab only the first time per WordPress install; later runs reuse that tab.
+open_live_once() {
+  local marker="$LOTUS_WP_DIR/.demo-live-tab-opened"
+  if [[ -f "$marker" ]]; then
+    note "$LOTUS_WP_URL/  (use the tab you already have open, refresh it)"
+  else
+    open_url "$LOTUS_WP_URL/"
+    [[ -z "${LOTUS_DEMO_AUTO:-}" && -n "$OPEN" ]] && touch "$marker"
+  fi
+  return 0
 }
 live_price() { curl -fsS "$LOTUS_WP_URL/" | grep -o 'class="price">[^<]*' | head -1 | sed 's/.*>//'; }
 redact() { sed -E 's/(--token |token=)[^ ]+/\1<token>/g'; }
@@ -106,13 +129,23 @@ mkdir -p "$LOTUS_STATE_DIR"
 
 step "1/6  The live website"
 note "Lunch promo today: $(live_price)"
-open_url "$LOTUS_WP_URL/"
-pause "the founder sends a request"
+open_live_once
+if [[ -n "$LIVE" && -z "$REQUEST" ]]; then
+  [[ -n "${LOTUS_DEMO_AUTO:-}" ]] && { echo "LOTUS_DEMO_AUTO needs the message: pipeline/demo.sh --live 'message'" >&2; exit 1; }
+  while [[ -z "${REQUEST// /}" ]]; do
+    printf '\n\033[1mType the founder message and press Enter:\033[0m '
+    read -r REQUEST </dev/tty
+  done
+elif [[ -n "$LIVE" ]]; then
+  pause "the founder sends the request"
+else
+  pause "the founder sends preset $CASE (to type your own message, run: pipeline/demo.sh --live)"
+fi
 
 step "2/6  Founder: \"$REQUEST\""
 note "intake -> plan -> typed ops -> risk score -> stage on WordPress -> QA -> message to founder"
 [[ -n "$LIVE" ]] && note "live model ($PROVIDER, $LOTUS_MODEL): several calls in a row, one progress line each${LOTUS_FAST:+ (fast mode)}"
-OUT="$(lotus demo "$REQUEST" "${MODEL_ARGS[@]}" --wp "$LOTUS_WP_URL")"
+OUT="$(lotus demo "$REQUEST" "${MODEL_ARGS[@]}" --wp "$LOTUS_WP_URL" "${BRIEF[@]}")"
 printf '%s\n' "$OUT" | redact
 # One founder message can hold several requests (e.g. headline + button): each gets its own
 # change request, preview and approval token.
@@ -120,8 +153,8 @@ mapfile -t CRS < <(printf '%s\n' "$OUT" | sed -nE 's/^Approve: +python -m lotus_
 mapfile -t TOKENS < <(printf '%s\n' "$OUT" | sed -nE 's/^Approve: +python -m lotus_pipeline approve cr_[0-9a-f]+ --token (.*)$/\1/p')
 mapfile -t PREVIEWS < <(printf '%s\n' "$OUT" | sed -nE 's/^ *Preview: +(http[^ ]+).*/\1/p')
 if (( ${#CRS[@]} == 0 || ${#CRS[@]} != ${#TOKENS[@]} || ${#PREVIEWS[@]} == 0 )); then
-  note "Routed away from the founder preview on purpose: it needs a clarification or agency-staff review"
-  note "(see Risk above). Nothing was staged or published. Try another one: pipeline/demo.sh --list"
+  note "Stopped before the founder preview on purpose (the reason is printed above): it needs the founder's"
+  note "answer or agency staff. Nothing was published. Try another request: pipeline/demo.sh --list"
   exit 0
 fi
 (( ${#CRS[@]} > 1 )) && note "This message became ${#CRS[@]} separate change requests, each previewed and approved on its own."
@@ -135,23 +168,22 @@ pause "try to publish with a forged approval"
 FORGED="${TOKENS[0]%?}x"
 [[ "$FORGED" == "${TOKENS[0]}" ]] && FORGED="${TOKENS[0]%?}y"
 step "4/6  Attack: tampered approval token"
-lotus approve "${CRS[0]}" --token "$FORGED" --wp "$LOTUS_WP_URL" 2>&1 | redact || true
+lotus approve "${CRS[0]}" --token "$FORGED" --wp "$LOTUS_WP_URL" "${BRIEF[@]}" 2>&1 | redact || true
 note "Rejected: nothing published (lunch promo still $(live_price))."
 pause "the founder approves for real"
 
 step "5/6  Founder approves: publish exactly the changeset they previewed (bound by SHA-256)"
-for i in "${!CRS[@]}"; do lotus approve "${CRS[$i]}" --token "${TOKENS[$i]}" --wp "$LOTUS_WP_URL" | redact; done
-note "Live site updated (lunch promo now $(live_price))."
-open_url "$LOTUS_WP_URL/"
+for i in "${!CRS[@]}"; do lotus approve "${CRS[$i]}" --token "${TOKENS[$i]}" --wp "$LOTUS_WP_URL" "${BRIEF[@]}" | redact; done
+note "Live site updated (lunch promo now $(live_price)). Refresh your live site tab to see it."
 pause "replay the same approval"
 
 step "     Replay: the same approval cannot be used twice"
-lotus approve "${CRS[0]}" --token "${TOKENS[0]}" --wp "$LOTUS_WP_URL" 2>&1 | redact || true
+lotus approve "${CRS[0]}" --token "${TOKENS[0]}" --wp "$LOTUS_WP_URL" "${BRIEF[@]}" 2>&1 | redact || true
 pause "undo the change"
 
 step "6/6  One-click undo"
-for (( i=${#CRS[@]}-1; i>=0; i-- )); do lotus rollback "${CRS[$i]}" --wp "$LOTUS_WP_URL"; done
-note "Back to the original site (lunch promo $(live_price))."
+for (( i=${#CRS[@]}-1; i>=0; i-- )); do lotus rollback "${CRS[$i]}" --wp "$LOTUS_WP_URL" "${BRIEF[@]}"; done
+note "Back to the original site (lunch promo $(live_price)). Refresh the live tab again."
 note "Audit trail: PYTHONPATH=pipeline/orchestrator/src $PY -m lotus_pipeline audit ${CRS[0]}"
 pause "show the golden-set scoreboard"
 
