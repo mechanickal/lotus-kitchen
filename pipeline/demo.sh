@@ -60,13 +60,15 @@ open_url() {
 open_live_once() {
   local marker="$LOTUS_WP_DIR/.demo-live-tab-opened"
   if [[ -f "$marker" ]]; then
-    note "$LOTUS_WP_URL/  (use the tab you already have open, refresh it)"
+    note "$LOTUS_WP_URL/  (use the tab you already have open)"
   else
     open_url "$LOTUS_WP_URL/"
     [[ -z "${LOTUS_DEMO_AUTO:-}" && -n "$OPEN" ]] && touch "$marker"
   fi
   return 0
 }
+# The dev site reloads open pages after a publish or an undo unless LOTUS_LIVE_RELOAD=0.
+if [[ "${LOTUS_LIVE_RELOAD:-1}" == 0 ]]; then TAB_NOTE="Refresh your live site tab to see it."; else TAB_NOTE="Your live site tab updates by itself."; fi
 live_price() { curl -fsS "$LOTUS_WP_URL/" | grep -o 'class="price">[^<]*' | head -1 | sed 's/.*>//'; }
 redact() { sed -E 's/(--token |token=)[^ ]+/\1<token>/g'; }
 
@@ -174,7 +176,7 @@ pause "the founder approves for real"
 
 step "5/6  Founder approves: publish exactly the changeset they previewed (bound by SHA-256)"
 for i in "${!CRS[@]}"; do lotus approve "${CRS[$i]}" --token "${TOKENS[$i]}" --wp "$LOTUS_WP_URL" "${BRIEF[@]}" | redact; done
-note "Live site updated (lunch promo now $(live_price)). Refresh your live site tab to see it."
+note "Live site updated (lunch promo now $(live_price)). $TAB_NOTE"
 pause "replay the same approval"
 
 step "     Replay: the same approval cannot be used twice"
@@ -183,7 +185,7 @@ pause "undo the change"
 
 step "6/6  One-click undo"
 for (( i=${#CRS[@]}-1; i>=0; i-- )); do lotus rollback "${CRS[$i]}" --wp "$LOTUS_WP_URL" "${BRIEF[@]}"; done
-note "Back to the original site (lunch promo $(live_price)). Refresh the live tab again."
+note "Back to the original site (lunch promo $(live_price)). $TAB_NOTE"
 note "Audit trail: PYTHONPATH=pipeline/orchestrator/src $PY -m lotus_pipeline audit ${CRS[0]}"
 pause "show the golden-set scoreboard"
 

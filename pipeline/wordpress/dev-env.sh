@@ -14,6 +14,7 @@
 # Environment:
 #   LOTUS_WP_DIR   where everything lives (default: ${TMPDIR:-/tmp}/lotus-wp)
 #   PORT           server port (default 8881)
+#   LOTUS_LIVE_RELOAD=0  leave out the dev-only live reload (pages refresh after a publish or undo)
 #   LOTUS_PIPELINE_SECRET, LOTUS_APPROVAL_SECRET
 #                  fixed test secrets; random ones are generated on first install otherwise
 set -euo pipefail
@@ -168,6 +169,12 @@ link_code() {
   ln -sfn "$HERE/lotus-pipeline-loader.php" "$mu/lotus-pipeline-loader.php"
   ln -sfn "$HERE/dev/no-emoji-cdn.php" "$mu/lotus-dev-no-emoji-cdn.php"
   ln -sfn "$HERE/dev/test-hooks.php" "$mu/lotus-dev-test-hooks.php"
+  # Open pages reload themselves after a publish or an undo (demo convenience, dev only).
+  if [[ "${LOTUS_LIVE_RELOAD:-1}" == 0 ]]; then
+    rm -f "$mu/lotus-dev-live-reload.php"
+  else
+    ln -sfn "$HERE/dev/live-reload.php" "$mu/lotus-dev-live-reload.php"
+  fi
 }
 
 server_running() { [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; }

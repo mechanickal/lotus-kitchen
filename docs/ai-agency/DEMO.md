@@ -77,8 +77,11 @@ which shows the risk routing. Rehearse without pauses with `LOTUS_DEMO_AUTO=1 pi
 ### Handy switches
 
 - `pipeline/demo.sh --live` with no message asks you to type one, so `$6` needs no quoting.
-- The live site opens in a browser tab only the first time; later runs say to refresh that tab, and only the new
-  preview link opens. `pipeline/demo.sh --no-open` (or `LOTUS_DEMO_OPEN=0`) never opens tabs and just prints links.
+- The live site opens in a browser tab only the first time; later runs reuse that tab, and only the new preview
+  link opens. On the dev site, open pages reload themselves within about 2 seconds of a publish or an undo
+  and show "Site updated", so the price change and the revert appear without pressing refresh
+  (`pipeline/wordpress/dev/live-reload.php`; turn it off with `LOTUS_LIVE_RELOAD=0` before `dev-env.sh up`).
+  Real sites never get this: visitors see a change on their next page load. `pipeline/demo.sh --no-open` (or `LOTUS_DEMO_OPEN=0`) never opens tabs and just prints links.
 - Progress is printed as plain sentences ("understood", "staged on WordPress", "checks passed").
   `LOTUS_DEMO_VERBOSE=1` shows the raw state transitions instead; the CLI's `--brief` flag gives the plain version.
 
