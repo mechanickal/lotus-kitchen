@@ -10,6 +10,7 @@
 | RAG data | [§5 RAG data](#5-rag-data), seed data in [`rag/lotus-kitchen/`](rag/lotus-kitchen/) |
 | What runs today | [Reference implementation](#reference-implementation-what-is-real-today): mu-plugin, orchestrator, evals, end-to-end run, screenshots |
 | Slide-ready diagrams | [`diagrams/`](diagrams/) (PNG renders of every Mermaid chart below) |
+| Many clients (design) | [`MULTI-SITE.md`](MULTI-SITE.md): one shared pipeline for many separate client sites, with per-client isolation |
 | Hard questions, answered | [`INTERVIEW-QA.md`](INTERVIEW-QA.md) |
 
 ## TL;DR

@@ -1,0 +1,338 @@
+<title>Lotus Multi-Site Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,600;0,700;1,500&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one fixed-coordinate SVG of layered bands plus a safety lane, scaled to the page width. */
+:root {
+  --page: #f6efe6; --band: #fffaf3; --band-edge: #eadfce; --ink: #2a1f2d; --muted: #6f6275; --line: #9a8c9e;
+  --human: #9c2f4d; --human-ink: #ffffff; --human-muted: #f6dbe3;
+  --person: #fbe8ed; --person-edge: #e2a9b8; --person-tag: #9c2f4d;
+  --ai: #f1eaf8; --ai-edge: #c3acdc; --ai-tag: #6a3f8f;
+  --code: #e8f3ef; --code-edge: #9fcab8; --code-tag: #2c6a55;
+  --data: #fbf1df; --data-edge: #e3c48f; --data-tag: #8a5a14;
+  --site: #e8f0f9; --site-edge: #a9c2e0; --site-tag: #2f5d8c;
+  --planned: #fffaf3; --planned-edge: #b9aab0; --planned-tag: #7a6d80;
+  --lane: #fcf4f1; --lane-edge: #e2b8c4; --safe: #9c2f4d; --risk: #c2691f;
+  --badge: #3b1f4a; --badge-ink: #ffffff; --chip-ink: #ffffff; --shadow: rgba(59, 31, 74, 0.10);
+  --display: Fraunces, Georgia, "Times New Roman", serif; --body: Inter, "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #141016; --band: #1d1820; --band-edge: #322b36; --ink: #f4efe8; --muted: #a79fae; --line: #8d8295;
+  --human: #b23a5c; --human-ink: #ffffff; --human-muted: #f6d3dd;
+  --person: #2c1c23; --person-edge: #7a3c50; --person-tag: #f09bb3;
+  --ai: #241c2e; --ai-edge: #6a4f8a; --ai-tag: #c9a8ec;
+  --code: #172420; --code-edge: #3f7a66; --code-tag: #8fd6bb;
+  --data: #2a2214; --data-edge: #7a5f2c; --data-tag: #e8c27a;
+  --site: #172130; --site-edge: #3f5f86; --site-tag: #9cc2ee;
+  --planned: #1d1820; --planned-edge: #5d5263; --planned-tag: #a79fae;
+  --lane: #1f161b; --lane-edge: #6b3a4a; --safe: #e58aa3; --risk: #e8a54b;
+  --badge: #e8a54b; --badge-ink: #141016; --chip-ink: #141016; --shadow: rgba(0, 0, 0, 0.45); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --page: #141016; --band: #1d1820; --band-edge: #322b36; --ink: #f4efe8; --muted: #a79fae; --line: #8d8295;
+  --human: #b23a5c; --human-ink: #ffffff; --human-muted: #f6d3dd;
+  --person: #2c1c23; --person-edge: #7a3c50; --person-tag: #f09bb3;
+  --ai: #241c2e; --ai-edge: #6a4f8a; --ai-tag: #c9a8ec;
+  --code: #172420; --code-edge: #3f7a66; --code-tag: #8fd6bb;
+  --data: #2a2214; --data-edge: #7a5f2c; --data-tag: #e8c27a;
+  --site: #172130; --site-edge: #3f5f86; --site-tag: #9cc2ee;
+  --planned: #1d1820; --planned-edge: #5d5263; --planned-tag: #a79fae;
+  --lane: #1f161b; --lane-edge: #6b3a4a; --safe: #e58aa3; --risk: #e8a54b;
+  --badge: #e8a54b; --badge-ink: #141016; --chip-ink: #141016; --shadow: rgba(0, 0, 0, 0.45); color-scheme: dark; }
+body { background: var(--page); color: var(--ink); font-family: var(--body); }
+.wrap { padding-block: 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.scroll { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 960px; max-width: 1600px; height: auto; margin: 0 auto; background: var(--page); }
+.kicker { font: italic 500 19px var(--display); fill: var(--human); }
+.h1 { font: 700 40px var(--display); fill: var(--ink); letter-spacing: -0.6px; }
+.lede { font: 400 16.5px var(--body); fill: var(--muted); }
+.band { fill: var(--band); stroke: var(--band-edge); }
+.blabel { font: italic 500 19px var(--display); fill: var(--ink); }
+.bsub { font: 400 12.5px var(--body); fill: var(--muted); }
+.box { stroke-width: 1.3; }
+.k-human { fill: var(--human); stroke: var(--human); }
+.k-person { fill: var(--person); stroke: var(--person-edge); }
+.k-ai { fill: var(--ai); stroke: var(--ai-edge); }
+.k-code { fill: var(--code); stroke: var(--code-edge); }
+.k-data { fill: var(--data); stroke: var(--data-edge); }
+.k-site { fill: var(--site); stroke: var(--site-edge); }
+.dashed { fill: var(--planned); stroke: var(--planned-edge); stroke-dasharray: 6 4; }
+.shadow { flood-color: var(--shadow); }
+.lane { fill: var(--lane); stroke: var(--lane-edge); stroke-dasharray: 6 4; }
+.clabel { font: italic 600 19px var(--display); fill: var(--safe); }
+.csub { font: 400 12.5px var(--body); fill: var(--muted); }
+.t-title { font: 600 16px var(--display); fill: var(--ink); }
+.b-body { font: 400 12.8px var(--body); fill: var(--muted); }
+.t-human { font: 600 16px var(--display); fill: var(--human-ink); }
+.b-human { font: 400 12.8px var(--body); fill: var(--human-muted); }
+.chip { stroke: var(--page); stroke-width: 2; }
+.chip-person { fill: var(--person-tag); } .chip-ai { fill: var(--ai-tag); } .chip-code { fill: var(--code-tag); }
+.chip-data { fill: var(--data-tag); } .chip-site { fill: var(--site-tag); } .chip-planned { fill: var(--planned-tag); }
+.chiptext { font: 600 11px var(--body); fill: var(--chip-ink); letter-spacing: 0.3px; }
+.badge { fill: var(--badge); stroke: var(--page); stroke-width: 3; }
+.badgetext { font: 700 13.5px var(--body); fill: var(--badge-ink); }
+.a-flow { fill: none; stroke: var(--line); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.a-safe { fill: none; stroke: var(--safe); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.a-risk { fill: none; stroke: var(--risk); stroke-width: 2; stroke-dasharray: 7 5; stroke-linecap: round; stroke-linejoin: round; }
+.mk-flow { fill: var(--line); } .mk-safe { fill: var(--safe); } .mk-risk { fill: var(--risk); }
+.alabel-flow { font: 400 12.5px var(--body); fill: var(--muted); }
+.alabel-safe { font: 600 12.5px var(--body); fill: var(--safe); }
+.alabel-risk { font: 600 12.5px var(--body); fill: var(--risk); }
+.note { fill: var(--band); stroke: var(--band-edge); }
+.rule { stroke: var(--band-edge); }
+.ntitle { font: 600 13.5px var(--body); fill: var(--ink); }
+.nbody { font: 400 13.5px var(--body); fill: var(--muted); }
+.wall { stroke: var(--safe); stroke-width: 2; stroke-dasharray: 3 6; opacity: .55; }
+.walltext { font: 600 11.5px var(--body); fill: var(--safe); letter-spacing: .4px; }
+</style>
+<div class="wrap"><div class="scroll">
+<svg viewBox="0 0 1600 1548" role="img" aria-label="Multi-site design: three clients send messages through a gateway that maps each sender to a tenant; a per-tenant job queue feeds stateless workers that build the shared pipeline for one tenant; each tenant&#x27;s data and WordPress site are isolated; safety gates include a tenant check and approvals bound to one site.">
+<defs>
+<filter id="lift" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" class="shadow"/></filter>
+<marker id="m-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-flow"/></marker>
+<marker id="m-safe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-safe"/></marker>
+<marker id="m-risk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-risk"/></marker>
+</defs>
+<text x="64" y="70" class="kicker" text-anchor="start">lotus pipeline, design for many clients</text>
+<text x="64" y="112" class="h1" text-anchor="start">Multi-Site Architecture</text>
+<text x="64" y="146" class="lede" text-anchor="start">Many separate clients share one pipeline. Each request runs for exactly one tenant: its own data, secrets,</text>
+<text x="64" y="168" class="lede" text-anchor="start">approver and WordPress site. The tenant comes from who sent the message, never from what it says.</text>
+<rect x="64" y="184" width="1152" height="136" rx="18" class="band"/>
+<text x="88" y="216" class="blabel" text-anchor="start">clients</text>
+<text x="88" y="236" class="bsub" text-anchor="start">each one a separate</text>
+<text x="88" y="252" class="bsub" text-anchor="start">business</text>
+<rect x="64" y="360" width="1152" height="136" rx="18" class="band"/>
+<text x="88" y="392" class="blabel" text-anchor="start">control plane</text>
+<text x="88" y="412" class="bsub" text-anchor="start">who is asking,</text>
+<text x="88" y="428" class="bsub" text-anchor="start">which site</text>
+<rect x="64" y="536" width="1152" height="136" rx="18" class="band"/>
+<text x="88" y="568" class="blabel" text-anchor="start">orchestration</text>
+<text x="88" y="588" class="bsub" text-anchor="start">fair, one change at</text>
+<text x="88" y="604" class="bsub" text-anchor="start">a time per site</text>
+<rect x="64" y="712" width="1152" height="136" rx="18" class="band"/>
+<text x="88" y="744" class="blabel" text-anchor="start">shared pipeline</text>
+<text x="88" y="764" class="bsub" text-anchor="start">same code for</text>
+<text x="88" y="780" class="bsub" text-anchor="start">every client</text>
+<rect x="64" y="888" width="1152" height="136" rx="18" class="band"/>
+<text x="88" y="920" class="blabel" text-anchor="start">tenant data</text>
+<text x="88" y="940" class="bsub" text-anchor="start">per client,</text>
+<text x="88" y="956" class="bsub" text-anchor="start">never mixed</text>
+<rect x="64" y="1064" width="1152" height="272" rx="18" class="band"/>
+<text x="88" y="1096" class="blabel" text-anchor="start">wordpress sites</text>
+<text x="88" y="1116" class="bsub" text-anchor="start">one install</text>
+<text x="88" y="1132" class="bsub" text-anchor="start">per client</text>
+<rect x="1248" y="664" width="288" height="672" rx="18" class="lane"/>
+<text x="1272" y="696" class="clabel" text-anchor="start">safety gates, per tenant</text>
+<text x="1272" y="714" class="csub" text-anchor="start">the single-site gates plus a tenant check</text>
+<rect x="240" y="208" width="168" height="88" rx="14" class="box k-human" filter="url(#lift)"/>
+<text x="324.0" y="248.5" class="t-human" text-anchor="middle">Client A founder</text>
+<text x="324.0" y="270.5" class="b-human" text-anchor="middle">Lotus Kitchen</text>
+<circle cx="244" cy="212" r="14" class="badge"/>
+<text x="244" y="217" class="badgetext" text-anchor="middle">1</text>
+<rect x="424" y="208" width="168" height="88" rx="14" class="box k-human" filter="url(#lift)"/>
+<text x="508.0" y="248.5" class="t-human" text-anchor="middle">Client B founder</text>
+<text x="508.0" y="270.5" class="b-human" text-anchor="middle">another business</text>
+<rect x="608" y="208" width="168" height="88" rx="14" class="box k-human" filter="url(#lift)"/>
+<text x="692.0" y="248.5" class="t-human" text-anchor="middle">Client C founder</text>
+<text x="692.0" y="270.5" class="b-human" text-anchor="middle">another business</text>
+<rect x="1008" y="208" width="184" height="88" rx="14" class="box k-human" filter="url(#lift)"/>
+<text x="1100.0" y="239.5" class="t-human" text-anchor="middle">Agency staff</text>
+<text x="1100.0" y="261.5" class="b-human" text-anchor="middle">see only their assigned</text>
+<text x="1100.0" y="279.5" class="b-human" text-anchor="middle">clients</text>
+<path d="M324,296 L324,378" class="a-flow" marker-end="url(#m-flow)"/>
+<path d="M508,296 L508,378" class="a-flow" marker-end="url(#m-flow)"/>
+<path d="M692,296 L692,378" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="332" y="342" class="alabel-flow" text-anchor="start">message</text>
+<rect x="240" y="384" width="536" height="88" rx="14" class="box k-code dashed" filter="url(#lift)"/>
+<text x="508.0" y="415.5" class="t-title" text-anchor="middle">Gateway</text>
+<text x="508.0" y="437.5" class="b-body" text-anchor="middle">authenticated sender to tenant id; unknown senders and paused tenants</text>
+<text x="508.0" y="455.5" class="b-body" text-anchor="middle">refused; per-tenant rate limit</text>
+<rect x="698" y="374" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="730.0" y="388" class="chiptext" text-anchor="middle">planned</text>
+<circle cx="244" cy="388" r="14" class="badge"/>
+<text x="244" y="393" class="badgetext" text-anchor="middle">2</text>
+<rect x="792" y="384" width="192" height="88" rx="14" class="box k-data dashed" filter="url(#lift)"/>
+<text x="888.0" y="415.5" class="t-title" text-anchor="middle">Tenant registry</text>
+<text x="888.0" y="437.5" class="b-body" text-anchor="middle">site URL, approver, staff,</text>
+<text x="888.0" y="455.5" class="b-body" text-anchor="middle">model, status</text>
+<rect x="906" y="374" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="938.0" y="388" class="chiptext" text-anchor="middle">planned</text>
+<rect x="1008" y="384" width="184" height="88" rx="14" class="box k-data dashed" filter="url(#lift)"/>
+<text x="1100.0" y="415.5" class="t-title" text-anchor="middle">Secrets vault</text>
+<text x="1100.0" y="437.5" class="b-body" text-anchor="middle">own pipeline + approval</text>
+<text x="1100.0" y="455.5" class="b-body" text-anchor="middle">secret per site</text>
+<rect x="1022" y="374" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="1054.0" y="388" class="chiptext" text-anchor="middle">planned</text>
+<path d="M776,428 L786,428" class="a-flow" marker-end="url(#m-flow)"/>
+<rect x="240" y="560" width="344" height="88" rx="14" class="box k-code dashed" filter="url(#lift)"/>
+<text x="412.0" y="591.5" class="t-title" text-anchor="middle">Job queue</text>
+<text x="412.0" y="613.5" class="b-body" text-anchor="middle">one first-in-first-out queue per tenant, taken</text>
+<text x="412.0" y="631.5" class="b-body" text-anchor="middle">round-robin so no client starves</text>
+<rect x="506" y="550" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="538.0" y="564" class="chiptext" text-anchor="middle">planned</text>
+<circle cx="244" cy="564" r="14" class="badge"/>
+<text x="244" y="569" class="badgetext" text-anchor="middle">3</text>
+<rect x="632" y="560" width="320" height="88" rx="14" class="box k-code dashed" filter="url(#lift)"/>
+<text x="792.0" y="591.5" class="t-title" text-anchor="middle">Workers</text>
+<text x="792.0" y="613.5" class="b-body" text-anchor="middle">stateless; build a pipeline for one tenant</text>
+<text x="792.0" y="631.5" class="b-body" text-anchor="middle">per job from its registry entry</text>
+<rect x="874" y="550" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="906.0" y="564" class="chiptext" text-anchor="middle">planned</text>
+<circle cx="636" cy="564" r="14" class="badge"/>
+<text x="636" y="569" class="badgetext" text-anchor="middle">4</text>
+<rect x="992" y="560" width="200" height="88" rx="14" class="box k-data dashed" filter="url(#lift)"/>
+<text x="1092.0" y="591.5" class="t-title" text-anchor="middle">State store</text>
+<text x="1092.0" y="613.5" class="b-body" text-anchor="middle">rows carry tenant_id;</text>
+<text x="1092.0" y="631.5" class="b-body" text-anchor="middle">Postgres row-level security</text>
+<rect x="1006" y="550" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="1038.0" y="564" class="chiptext" text-anchor="middle">planned</text>
+<path d="M412,472 L412,554" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="420" y="516" class="alabel-flow" text-anchor="start">job + tenant id</text>
+<path d="M584,604 L626,604" class="a-flow" marker-end="url(#m-flow)"/>
+<path d="M952,604 L986,604" class="a-flow" marker-end="url(#m-flow)"/>
+<path d="M888,472 L888,512 L792,512 L792,554" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="896" y="504" class="alabel-flow" text-anchor="start">tenant config</text>
+<path d="M1100,472 L1100,528 L830,528 L830,554" class="a-flow" marker-end="url(#m-flow)"/>
+<rect x="240" y="736" width="184" height="88" rx="14" class="box k-ai" filter="url(#lift)"/>
+<text x="332.0" y="758.5" class="t-title" text-anchor="middle">Shared model</text>
+<text x="332.0" y="780.5" class="b-body" text-anchor="middle">Ollama on one GPU with a</text>
+<text x="332.0" y="798.5" class="b-body" text-anchor="middle">call limit, or Claude per</text>
+<text x="332.0" y="816.5" class="b-body" text-anchor="middle">tenant</text>
+<rect x="340" y="726" width="70" height="20" rx="10" class="chip chip-ai"/>
+<text x="375.0" y="740" class="chiptext" text-anchor="middle">AI agent</text>
+<rect x="456" y="736" width="736" height="88" rx="14" class="box k-code" filter="url(#lift)"/>
+<text x="824.0" y="767.5" class="t-title" text-anchor="middle">Pipeline for one tenant</text>
+<text x="824.0" y="789.5" class="b-body" text-anchor="middle">intake, context and planner agents; compiler, risk router, QA and publisher. Unchanged from the</text>
+<text x="824.0" y="807.5" class="b-body" text-anchor="middle">single-site pipeline, always built for exactly one tenant</text>
+<rect x="1102" y="726" width="76" height="20" rx="10" class="chip chip-code"/>
+<text x="1140.0" y="740" class="chiptext" text-anchor="middle">code + AI</text>
+<circle cx="460" cy="740" r="14" class="badge"/>
+<text x="460" y="745" class="badgetext" text-anchor="middle">5</text>
+<path d="M792,648 L792,730" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="800" y="700" class="alabel-flow" text-anchor="start">builds</text>
+<path d="M456,780 L430,780" class="a-flow" marker-end="url(#m-flow)"/>
+<rect x="240" y="912" width="184" height="88" rx="14" class="box k-data" filter="url(#lift)"/>
+<text x="332.0" y="943.5" class="t-title" text-anchor="middle">Shared templates</text>
+<text x="332.0" y="965.5" class="b-body" text-anchor="middle">prompts and golden-set</text>
+<text x="332.0" y="983.5" class="b-body" text-anchor="middle">tests, no client data</text>
+<rect x="366" y="902" width="44" height="20" rx="10" class="chip chip-data"/>
+<text x="388.0" y="916" class="chiptext" text-anchor="middle">data</text>
+<rect x="456" y="912" width="208" height="88" rx="14" class="box k-data" filter="url(#lift)"/>
+<text x="560.0" y="943.5" class="t-title" text-anchor="middle">Tenant A bundle</text>
+<text x="560.0" y="965.5" class="b-body" text-anchor="middle">catalog, inventory, brand</text>
+<text x="560.0" y="983.5" class="b-body" text-anchor="middle">kit, past requests</text>
+<rect x="606" y="902" width="44" height="20" rx="10" class="chip chip-data"/>
+<text x="628.0" y="916" class="chiptext" text-anchor="middle">data</text>
+<rect x="696" y="912" width="208" height="88" rx="14" class="box k-data" filter="url(#lift)"/>
+<text x="800.0" y="952.5" class="t-title" text-anchor="middle">Tenant B bundle</text>
+<text x="800.0" y="974.5" class="b-body" text-anchor="middle">its own catalog and knowledge</text>
+<rect x="846" y="902" width="44" height="20" rx="10" class="chip chip-data"/>
+<text x="868.0" y="916" class="chiptext" text-anchor="middle">data</text>
+<rect x="936" y="912" width="208" height="88" rx="14" class="box k-data" filter="url(#lift)"/>
+<text x="1040.0" y="952.5" class="t-title" text-anchor="middle">Tenant C bundle</text>
+<text x="1040.0" y="974.5" class="b-body" text-anchor="middle">its own catalog and knowledge</text>
+<rect x="1086" y="902" width="44" height="20" rx="10" class="chip chip-data"/>
+<text x="1108.0" y="916" class="chiptext" text-anchor="middle">data</text>
+<line x1="680" y1="904" x2="680" y2="1316" class="wall"/>
+<line x1="920" y1="904" x2="920" y2="1316" class="wall"/>
+<text x="800" y="1018" class="walltext" text-anchor="middle">isolated</text>
+<text x="1040" y="1018" class="walltext" text-anchor="middle">isolated</text>
+<path d="M560,824 L560,906" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="568" y="870" class="alabel-flow" text-anchor="start">own data only</text>
+<rect x="456" y="1128" width="208" height="112" rx="14" class="box k-site" filter="url(#lift)"/>
+<text x="560.0" y="1171.5" class="t-title" text-anchor="middle">Site A</text>
+<text x="560.0" y="1193.5" class="b-body" text-anchor="middle">WordPress + lotus/v1 plugin,</text>
+<text x="560.0" y="1211.5" class="b-body" text-anchor="middle">site id A, own secrets</text>
+<rect x="574" y="1118" width="76" height="20" rx="10" class="chip chip-site"/>
+<text x="612.0" y="1132" class="chiptext" text-anchor="middle">WordPress</text>
+<circle cx="460" cy="1132" r="14" class="badge"/>
+<text x="460" y="1137" class="badgetext" text-anchor="middle">11</text>
+<rect x="696" y="1128" width="208" height="112" rx="14" class="box k-site" filter="url(#lift)"/>
+<text x="800.0" y="1171.5" class="t-title" text-anchor="middle">Site B</text>
+<text x="800.0" y="1193.5" class="b-body" text-anchor="middle">own plugin, site id B, own</text>
+<text x="800.0" y="1211.5" class="b-body" text-anchor="middle">secrets</text>
+<rect x="814" y="1118" width="76" height="20" rx="10" class="chip chip-site"/>
+<text x="852.0" y="1132" class="chiptext" text-anchor="middle">WordPress</text>
+<rect x="936" y="1128" width="208" height="112" rx="14" class="box k-site" filter="url(#lift)"/>
+<text x="1040.0" y="1171.5" class="t-title" text-anchor="middle">Site C</text>
+<text x="1040.0" y="1193.5" class="b-body" text-anchor="middle">own plugin, site id C, own</text>
+<text x="1040.0" y="1211.5" class="b-body" text-anchor="middle">secrets</text>
+<rect x="1054" y="1118" width="76" height="20" rx="10" class="chip chip-site"/>
+<text x="1092.0" y="1132" class="chiptext" text-anchor="middle">WordPress</text>
+<rect x="1280" y="728" width="224" height="84" rx="14" class="box k-code dashed" filter="url(#lift)"/>
+<text x="1392.0" y="757.5" class="t-title" text-anchor="middle">Tenant check</text>
+<text x="1392.0" y="779.5" class="b-body" text-anchor="middle">job, data and token all belong</text>
+<text x="1392.0" y="797.5" class="b-body" text-anchor="middle">to one tenant</text>
+<rect x="1426" y="718" width="64" height="20" rx="10" class="chip chip-planned"/>
+<text x="1458.0" y="732" class="chiptext" text-anchor="middle">planned</text>
+<circle cx="1284" cy="732" r="14" class="badge"/>
+<text x="1284" y="737" class="badgetext" text-anchor="middle">6</text>
+<rect x="1280" y="844" width="224" height="84" rx="14" class="box k-code" filter="url(#lift)"/>
+<text x="1392.0" y="873.5" class="t-title" text-anchor="middle">Risk router</text>
+<text x="1392.0" y="895.5" class="b-body" text-anchor="middle">deterministic score; 50+ or</text>
+<text x="1392.0" y="913.5" class="b-body" text-anchor="middle">Tier 2 to staff</text>
+<rect x="1446" y="834" width="44" height="20" rx="10" class="chip chip-code"/>
+<text x="1468.0" y="848" class="chiptext" text-anchor="middle">code</text>
+<circle cx="1284" cy="848" r="14" class="badge"/>
+<text x="1284" y="853" class="badgetext" text-anchor="middle">7</text>
+<rect x="1280" y="960" width="224" height="84" rx="14" class="box k-code" filter="url(#lift)"/>
+<text x="1392.0" y="998.5" class="t-title" text-anchor="middle">QA on the preview</text>
+<text x="1392.0" y="1020.5" class="b-body" text-anchor="middle">checks D1 to D5 + LLM judge</text>
+<rect x="1414" y="950" width="76" height="20" rx="10" class="chip chip-code"/>
+<text x="1452.0" y="964" class="chiptext" text-anchor="middle">code + AI</text>
+<circle cx="1284" cy="964" r="14" class="badge"/>
+<text x="1284" y="969" class="badgetext" text-anchor="middle">8</text>
+<rect x="1280" y="1076" width="224" height="84" rx="14" class="box k-person" filter="url(#lift)"/>
+<text x="1392.0" y="1105.5" class="t-title" text-anchor="middle">Founder approval</text>
+<text x="1392.0" y="1127.5" class="b-body" text-anchor="middle">token names tenant and site</text>
+<text x="1392.0" y="1145.5" class="b-body" text-anchor="middle">(aud)</text>
+<rect x="1433" y="1066" width="57" height="20" rx="10" class="chip chip-person"/>
+<text x="1461.5" y="1080" class="chiptext" text-anchor="middle">person</text>
+<circle cx="1284" cy="1080" r="14" class="badge"/>
+<text x="1284" y="1085" class="badgetext" text-anchor="middle">9</text>
+<rect x="1280" y="1192" width="224" height="84" rx="14" class="box k-code" filter="url(#lift)"/>
+<text x="1392.0" y="1221.5" class="t-title" text-anchor="middle">Protected publishing</text>
+<text x="1392.0" y="1243.5" class="b-body" text-anchor="middle">no AI; publisher and plugin</text>
+<text x="1392.0" y="1261.5" class="b-body" text-anchor="middle">both check the site</text>
+<rect x="1446" y="1182" width="44" height="20" rx="10" class="chip chip-code"/>
+<text x="1468.0" y="1196" class="chiptext" text-anchor="middle">code</text>
+<circle cx="1284" cy="1196" r="14" class="badge"/>
+<text x="1284" y="1201" class="badgetext" text-anchor="middle">10</text>
+<path d="M1192,768 L1274,768" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="1233" y="760" class="alabel-flow" text-anchor="middle">changeset</text>
+<path d="M1392,812 L1392,838" class="a-safe" marker-end="url(#m-safe)"/>
+<path d="M1392,928 L1392,954" class="a-safe" marker-end="url(#m-safe)"/>
+<path d="M1392,1044 L1392,1070" class="a-safe" marker-end="url(#m-safe)"/>
+<path d="M1392,1160 L1392,1186" class="a-safe" marker-end="url(#m-safe)"/>
+<path d="M1280,1234 L1232,1234 L1232,1322 L560,1322 L560,1246" class="a-safe" marker-end="url(#m-safe)"/>
+<text x="896" y="1312" class="alabel-safe" text-anchor="middle">signed publish, aud = site A only</text>
+<path d="M1504,886 L1560,886 L1560,252 L1198,252" class="a-risk" marker-end="url(#m-risk)"/>
+<text x="1552" y="560" class="alabel-risk" text-anchor="end">risky: to that client&#x27;s staff</text>
+<rect x="64" y="1368" width="1472" height="148" rx="18" class="note" filter="url(#lift)"/>
+<text x="88" y="1402" class="ntitle" text-anchor="start">Isolation:</text>
+<text x="160" y="1402" class="nbody" text-anchor="start">the tenant comes from the authenticated sender. Per-site secrets and approval tokens bound to one site. Database rows</text>
+<text x="88" y="1424" class="nbody" text-anchor="start">carry the tenant id and row-level security enforces it. Few-shot examples only from the same client. A busy or broken site affects only itself.</text>
+<line x1="88" y1="1446" x2="1512" y2="1446" class="rule"/>
+<rect x="88" y="1462" width="26" height="18" rx="6" class="box k-human"/>
+<text x="122" y="1476" class="nbody" text-anchor="start">person</text>
+<rect x="192" y="1462" width="26" height="18" rx="6" class="box k-ai"/>
+<text x="226" y="1476" class="nbody" text-anchor="start">AI agent</text>
+<rect x="310" y="1462" width="26" height="18" rx="6" class="box k-code"/>
+<text x="344" y="1476" class="nbody" text-anchor="start">deterministic code</text>
+<rect x="501" y="1462" width="26" height="18" rx="6" class="box k-data"/>
+<text x="535" y="1476" class="nbody" text-anchor="start">data</text>
+<rect x="590" y="1462" width="26" height="18" rx="6" class="box k-site"/>
+<text x="624" y="1476" class="nbody" text-anchor="start">WordPress</text>
+<rect x="716" y="1462" width="26" height="18" rx="6" class="box k-code dashed"/>
+<text x="750" y="1476" class="nbody" text-anchor="start">planned (this design)</text>
+<path d="M929,1471 L959,1471" class="a-flow" marker-end="url(#m-flow)"/>
+<text x="969" y="1476" class="nbody" text-anchor="start">request flow</text>
+<path d="M1083,1471 L1113,1471" class="a-safe" marker-end="url(#m-safe)"/>
+<text x="1123" y="1476" class="nbody" text-anchor="start">safety path</text>
+<path d="M1229,1471 L1259,1471" class="a-risk" marker-end="url(#m-risk)"/>
+<text x="1269" y="1476" class="nbody" text-anchor="start">risky: to staff</text>
+<circle cx="102" cy="1500" r="14" class="badge"/>
+<text x="102" y="1505" class="badgetext" text-anchor="middle">1</text>
+<text x="124" y="1505" class="nbody" text-anchor="start">to 11: one request from Client A, which only ever touches Client A&#x27;s data and site</text>
+</svg>
+</div></div>

@@ -12,6 +12,8 @@ the repository holds the restaurant wordpress theme (at the root), the `lotus/v1
 
 ![architecture](docs/ai-agency/diagrams/lotus-architecture.png)
 
+next step, designed but not built: running many separate client sites on one shared pipeline, see [`docs/ai-agency/MULTI-SITE.md`](docs/ai-agency/MULTI-SITE.md).
+
 ## core architecture
 
 ### 1. the safety contract: tiered changes
