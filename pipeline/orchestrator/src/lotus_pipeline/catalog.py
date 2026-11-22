@@ -73,9 +73,16 @@ class Catalog:
     settings: dict[str, Setting] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, path: Path | None = None) -> Catalog:
-        path = path or paths.catalog_path()
-        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    def load(cls, path: Path | None = None, *, tenant: str | None = None) -> Catalog:
+        """Load from an explicit path or from a tenant's bundle; one of the two is required."""
+        if path is None:
+            if tenant is None:
+                raise TypeError("Catalog.load needs a path or tenant=")
+            path = paths.catalog_path(tenant)
+        catalog = cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+        if tenant is not None and catalog.tenant != tenant:
+            raise ValueError(f"{path} belongs to tenant {catalog.tenant!r}, not {tenant!r}")
+        return catalog
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Catalog:

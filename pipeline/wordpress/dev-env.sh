@@ -16,6 +16,8 @@
 #   PORT           server port (default 8881)
 #   LOTUS_LIVE_RELOAD=0  leave out the dev-only live reload (pages refresh after a publish or undo)
 #   LOTUS_PIPELINE_SECRET, LOTUS_APPROVAL_SECRET
+#   LOTUS_SITE_ID  the site's identity ("aud" in approval tokens; default lotus-kitchen). Two sites side by
+#                  side for a multi-tenant demo: PORT=8891 LOTUS_WP_DIR=/tmp/pho-wp LOTUS_SITE_ID=pho-sho
 #                  fixed test secrets; random ones are generated on first install otherwise
 set -euo pipefail
 
@@ -82,12 +84,15 @@ write_state() {
   [[ "$pipeline_secret" =~ ^[A-Za-z0-9_-]{32,}$ && "$approval_secret" =~ ^[A-Za-z0-9_-]{32,}$ ]] \
     || die "secrets must be at least 32 characters of [A-Za-z0-9_-]"
   [[ "$pipeline_secret" != "$approval_secret" ]] || die "LOTUS_PIPELINE_SECRET and LOTUS_APPROVAL_SECRET must differ"
+  local site_id="${LOTUS_SITE_ID:-lotus-kitchen}"
+  [[ "$site_id" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "LOTUS_SITE_ID must be a lowercase slug"
   (
     umask 077
     cat >"$STATE" <<EOF
 LOTUS_WP_PORT=$PORT
 LOTUS_PIPELINE_SECRET=$pipeline_secret
 LOTUS_APPROVAL_SECRET=$approval_secret
+LOTUS_SITE_ID=$site_id
 LOTUS_WP_ADMIN_PASSWORD=$(random_hex)
 EOF
   )
@@ -96,6 +101,7 @@ EOF
 load_state() {
   # shellcheck disable=SC1090
   source "$STATE"
+  LOTUS_SITE_ID="${LOTUS_SITE_ID:-lotus-kitchen}"  # environments made before sites had an id
   [[ "$LOTUS_WP_PORT" == "$PORT" ]] || die "site was installed for port $LOTUS_WP_PORT; use PORT=$LOTUS_WP_PORT or 'reset'"
 }
 
@@ -132,6 +138,7 @@ define('WP_HTTP_BLOCK_EXTERNAL', true);      // no update checks to wordpress.or
 if (getenv('LOTUS_DEV_UNCONFIGURED') !== '1') {
     define('LOTUS_PIPELINE_SECRET', '$LOTUS_PIPELINE_SECRET');
     define('LOTUS_APPROVAL_SECRET', '$LOTUS_APPROVAL_SECRET');
+    define('LOTUS_SITE_ID', '$LOTUS_SITE_ID'); // approvals must name this site ("aud")
 }
 
 if (!defined('ABSPATH')) {
@@ -225,7 +232,8 @@ case "${1:-up}" in
     [[ -f "$STATE" ]] || die "no environment yet; run: $0 up"
     load_state
     printf 'export LOTUS_WP_DIR=%q LOTUS_WP_SITE=%q LOTUS_WP_URL=%q\n' "$WP_DIR" "$SITE" "http://127.0.0.1:$PORT"
-    printf 'export LOTUS_PIPELINE_SECRET=%q LOTUS_APPROVAL_SECRET=%q\n' "$LOTUS_PIPELINE_SECRET" "$LOTUS_APPROVAL_SECRET"
+    printf 'export LOTUS_PIPELINE_SECRET=%q LOTUS_APPROVAL_SECRET=%q LOTUS_SITE_ID=%q\n' \
+      "$LOTUS_PIPELINE_SECRET" "$LOTUS_APPROVAL_SECRET" "$LOTUS_SITE_ID"
     ;;
   wp) shift; exec php "$CACHE/wp-cli.phar" --path="$SITE" "$@" ;;
   *) die "usage: $0 [up|down|reset|env|wp <args>]" ;;

@@ -77,6 +77,8 @@ def test_approval_is_single_use_and_bound_to_the_changeset(make_pipeline, site):
     token = _approval_token(pipeline, record.cr_id)
     forged = approval.mint(
         "attacker-secret-0123456789abcdef!",
+        tid=pipeline.tenant.tenant_id,
+        aud=pipeline.tenant.site_id,
         cs_id=record.changeset.id,
         cs_sha256=record.changeset.sha256,
         sub="owner",

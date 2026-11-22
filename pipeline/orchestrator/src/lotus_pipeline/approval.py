@@ -1,9 +1,12 @@
-"""Founder approval tokens: HS256 JWTs bound to one changeset id and its SHA-256.
+"""Founder approval tokens: HS256 JWTs bound to one tenant, one site, one changeset and its SHA-256.
 
 The token is minted when the preview is sent and carried in the founder's
 Approve button. It is single-use (jti), expires, and is useless for any other
-changeset or for the same changeset with different ops. WordPress verifies it a
-second time with the same secret before applying anything.
+changeset or for the same changeset with different ops. It names the tenant
+(tid) and the site (aud) it is for, so a link for one client's site is refused
+by every other client's pipeline and site, even if two sites ever shared a
+secret by mistake. WordPress verifies it a second time with the same secret
+(and its own LOTUS_SITE_ID) before applying anything.
 """
 
 from __future__ import annotations
@@ -38,6 +41,8 @@ class ApprovalReplay(ApprovalError):
 
 @dataclass(frozen=True)
 class ApprovalClaims:
+    tid: str
+    aud: str
     cs: str
     cs_sha256: str
     sub: str
@@ -61,6 +66,8 @@ def b64url_decode(text: str) -> bytes:
 def mint(
     secret: str,
     *,
+    tid: str,
+    aud: str,
     cs_id: str,
     cs_sha256: str,
     sub: str,
@@ -69,6 +76,8 @@ def mint(
     jti: str | None = None,
 ) -> str:
     claims = {
+        "tid": tid,
+        "aud": aud,
         "cs": cs_id,
         "cs_sha256": cs_sha256,
         "sub": sub,
@@ -79,8 +88,8 @@ def mint(
     return f"{signing_input}.{b64url_encode(_mac(secret, signing_input))}"
 
 
-def verify(token: str, secret: str, *, cs_id: str, cs_sha256: str, now: int) -> ApprovalClaims:
-    """Check signature, algorithm, expiry and changeset binding. Replay is the caller's job."""
+def verify(token: str, secret: str, *, tid: str, aud: str, cs_id: str, cs_sha256: str, now: int) -> ApprovalClaims:
+    """Check signature, algorithm, expiry, tenant, site and changeset binding. Replay is the caller's job."""
     parts = token.split(".")
     if len(parts) != 3:
         raise ApprovalError("token must have three segments")
@@ -94,6 +103,10 @@ def verify(token: str, secret: str, *, cs_id: str, cs_sha256: str, now: int) -> 
     claims = _parse_claims(_json_segment(claims_b64))
     if claims.exp <= now:
         raise ApprovalError("token expired")
+    if claims.tid != tid:
+        raise ApprovalError("token is for another tenant")
+    if claims.aud != aud:
+        raise ApprovalError("token is for another site")
     if claims.cs != cs_id:
         raise ApprovalError("token is bound to another changeset")
     if claims.cs_sha256 != cs_sha256:
@@ -104,14 +117,16 @@ def verify(token: str, secret: str, *, cs_id: str, cs_sha256: str, now: int) -> 
 def _parse_claims(raw: object) -> ApprovalClaims:
     if not isinstance(raw, dict):
         raise ApprovalError("claims must be an object")
-    cs, cs_sha256, sub, exp, jti = (raw.get(k) for k in ("cs", "cs_sha256", "sub", "exp", "jti"))
-    if not (isinstance(cs, str) and cs and isinstance(sub, str) and sub and isinstance(jti, str) and jti):
-        raise ApprovalError("cs, sub and jti must be non-empty strings")
+    tid, aud, cs, cs_sha256, sub, exp, jti = (
+        raw.get(k) for k in ("tid", "aud", "cs", "cs_sha256", "sub", "exp", "jti")
+    )
+    if not all(isinstance(value, str) and value for value in (tid, aud, cs, sub, jti)):
+        raise ApprovalError("tid, aud, cs, sub and jti must be non-empty strings")
     if not (isinstance(cs_sha256, str) and _SHA256_HEX.fullmatch(cs_sha256)):
         raise ApprovalError("cs_sha256 must be lowercase hex SHA-256")
     if not isinstance(exp, int) or isinstance(exp, bool):
         raise ApprovalError("exp must be an integer")
-    return ApprovalClaims(cs=cs, cs_sha256=cs_sha256, sub=sub, exp=exp, jti=jti)
+    return ApprovalClaims(tid=tid, aud=aud, cs=cs, cs_sha256=cs_sha256, sub=sub, exp=exp, jti=jti)
 
 
 def _segment(obj: dict) -> str:

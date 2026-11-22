@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 import urllib.error
@@ -50,6 +51,9 @@ def signature_headers(
     }
 
 
+SITE_ID = os.environ.get("LOTUS_SITE_ID", "lotus-kitchen")  # LOTUS_SITE_ID in the dev site's wp-config.php
+
+
 def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
@@ -63,10 +67,15 @@ def approval_token(
     exp: int | None = None,
     jti: str | None = None,
     header: dict | None = None,
+    tid: str | None = "lotus-kitchen",
+    aud: str | None = SITE_ID,
 ) -> str:
-    """HS256 JWT as the founder-approval service mints it. `header` lets tests forge bad ones."""
+    """HS256 JWT as the founder-approval service mints it. `header` lets tests forge bad ones;
+    tid/aud=None leaves that claim out."""
     header = header or {"alg": "HS256", "typ": "JWT"}
     claims = {
+        **({"tid": tid} if tid is not None else {}),
+        **({"aud": aud} if aud is not None else {}),
         "cs": cs_id,
         "cs_sha256": cs_sha256,
         "sub": sub,

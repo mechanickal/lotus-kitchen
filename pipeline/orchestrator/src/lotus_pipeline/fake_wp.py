@@ -89,9 +89,10 @@ def _promo(kind: str) -> str:
     return f'<!-- wp:shortcode -->[lotus_promo type="{kind}"]<!-- /wp:shortcode -->'
 
 
-def seed_posts() -> list[FakePost]:
-    """The Lotus Kitchen pages from site-inventory.json, plus one post that hard-codes "$10"."""
-    return [
+def seed_posts(name: str = "Lotus Kitchen") -> list[FakePost]:
+    """The demo pages from site-inventory.json, plus one post that hard-codes "$10".
+    `name` is the restaurant's name, so a second demo tenant's fake site is not about Lotus Kitchen."""
+    posts = [
         FakePost(
             7,
             "page",
@@ -122,6 +123,11 @@ def seed_posts() -> list[FakePost]:
             [141],
         ),
     ]
+    if name != "Lotus Kitchen":
+        for post in posts:
+            post.content = post.content.replace("Lotus Kitchen", name)
+            post.meta_desc = post.meta_desc.replace("Lotus Kitchen", name)
+    return posts
 
 
 class FakeWordPress:
@@ -143,7 +149,7 @@ class FakeWordPress:
         self._pipeline_secret = pipeline_secret
         self._approval_secret = approval_secret
         self.option: dict[str, str] = dict(settings or {})  # lotus_settings_live
-        self.posts = {post.id: post for post in (posts if posts is not None else seed_posts())}
+        self.posts = {post.id: post for post in (posts if posts is not None else seed_posts(self.tenant.name))}
         self.changesets: dict[str, FakeChangeset] = {}
         self.publish_log: list[dict[str, Any]] = []
         self._nonces: dict[str, int] = {}
@@ -295,6 +301,8 @@ class FakeWordPress:
             claims = approval.verify(
                 token if isinstance(token, str) else "",
                 self._approval_secret,
+                tid=self.tenant.tenant_id,
+                aud=self.tenant.site_id,
                 cs_id=changeset.id,
                 cs_sha256=changeset.sha256,
                 now=self._now(),

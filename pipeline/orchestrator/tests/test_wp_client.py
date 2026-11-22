@@ -31,7 +31,14 @@ def _client(site, **kwargs):
 
 
 def _token(site, staged, **overrides):
-    args = {"cs_id": staged.id, "cs_sha256": staged.sha256, "sub": "owner", "now": int(site.clock.now().timestamp())}
+    args = {
+        "tid": site.tenant.tenant_id,
+        "aud": site.tenant.site_id,
+        "cs_id": staged.id,
+        "cs_sha256": staged.sha256,
+        "sub": "owner",
+        "now": int(site.clock.now().timestamp()),
+    }
     return approval.mint(SECRETS.approval, **(args | overrides))
 
 

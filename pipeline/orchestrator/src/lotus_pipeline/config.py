@@ -43,12 +43,16 @@ def unix(clock: Clock) -> int:
 
 @dataclass(frozen=True)
 class Tenant:
+    """One client business, as the pipeline sees it. Production code gets this from the tenant
+    registry (tenancy.registry); the defaults are the Lotus Kitchen demo profile used by tests."""
+
     tenant_id: str = "lotus-kitchen"
     name: str = "Lotus Kitchen"
     currency: str = "SGD"
     timezone: str = "Asia/Singapore"
     locale: str = "en-SG"
     site_url: str = "https://lotus.test"
+    site_id: str = "lotus-kitchen"  # the site's own identity: "aud" in approval tokens, LOTUS_SITE_ID in wp-config
     gateway_url: str = "https://go.lotus-pipeline.example"
     approver_id: str = "owner"  # who may approve previews ("sub" in approval tokens)
     prior_request_count: int = 0  # requests handled before this store existed (migrated history)

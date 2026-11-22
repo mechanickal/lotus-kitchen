@@ -12,7 +12,7 @@ the repository holds the restaurant wordpress theme (at the root), the `lotus/v1
 
 ![architecture](docs/ai-agency/diagrams/lotus-architecture.png)
 
-next step, designed but not built: running many separate client sites on one shared pipeline, see [`docs/ai-agency/MULTI-SITE.md`](docs/ai-agency/MULTI-SITE.md).
+many separate client sites on one shared pipeline: the core is built (tenant registry, per-site secrets, isolated data, per-tenant queues), see [`docs/ai-agency/MULTI-SITE.md`](docs/ai-agency/MULTI-SITE.md). bringing a new or migrated client in, and porting features onto it: [`docs/ai-agency/PORTING.md`](docs/ai-agency/PORTING.md).
 
 ## core architecture
 
@@ -56,7 +56,7 @@ lotus-kitchen/
 │   ├── HANDOFF.md              # how to set up, run and continue the project locally
 │   └── ai-agency/              # architecture proposal, agent prompts, rag data, diagrams, evidence
 ├── pipeline/
-│   ├── orchestrator/           # python state machine, agents, compiler, risk router, evals
+│   ├── orchestrator/           # python state machine, agents, compiler, risk router, evals, tenancy/
 │   ├── wordpress/              # lotus/v1 mu-plugin, dev environment and integration tests
 │   ├── e2e/                    # end-to-end run against a real local wordpress, incl. attack cases
 │   └── demo.sh                 # guided interview demo
@@ -87,7 +87,8 @@ pipeline/wordpress/tests/run.sh
 ```bash
 pipeline/demo.sh                        # guided demo on recorded model answers
 pipeline/demo.sh --list                 # the 18 preset founder requests
-pipeline/e2e/run_e2e.sh                 # 74 steps against the real site, 22 of them attacks (75 with --evidence)
+python -m lotus_pipeline tenants list   # (from pipeline/orchestrator, PYTHONPATH=src) the tenants in the registry
+pipeline/e2e/run_e2e.sh                 # 75 steps against the real site, 23 of them attacks (76 with --evidence)
 ```
 
 ### 4. running the orchestrator tests and evals

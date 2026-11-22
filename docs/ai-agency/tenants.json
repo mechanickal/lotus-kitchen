@@ -1,0 +1,45 @@
+{
+  "schema_version": "1",
+  "notes": "Tenant registry: one entry per client. No secrets here (they are in the vault, per site). Sender ids and URLs below are demo placeholders. A ported-in client adds one entry plus rag/<tenant_id>/ and a secrets pair; check it with: python -m lotus_pipeline tenants check <tenant_id>",
+  "tenants": [
+    {
+      "tenant_id": "lotus-kitchen",
+      "name": "Lotus Kitchen",
+      "status": "active",
+      "site": { "url": "https://lotus.test", "site_id": "lotus-kitchen" },
+      "currency": "SGD",
+      "timezone": "Asia/Singapore",
+      "locale": "en-SG",
+      "gateway_url": "https://go.lotus-pipeline.example/t/lotus-kitchen",
+      "approver": "owner",
+      "senders": [
+        { "channel": "whatsapp", "id": "+65 9000 0001", "person": "owner" },
+        { "channel": "dashboard", "id": "owner@lotus.test", "person": "owner" }
+      ],
+      "staff": ["staff-ana"],
+      "model": { "provider": "ollama", "model": "qwen3:4b" },
+      "board_label": "Lotus Kitchen",
+      "prior_request_count": 10,
+      "rate_per_hour": 30
+    },
+    {
+      "tenant_id": "pho-sho",
+      "name": "Pho Sho Noodle Bar",
+      "status": "active",
+      "site": { "url": "https://pho-sho.test", "site_id": "pho-sho" },
+      "currency": "AUD",
+      "timezone": "Australia/Melbourne",
+      "locale": "en-AU",
+      "gateway_url": "https://go.lotus-pipeline.example/t/pho-sho",
+      "approver": "owner",
+      "senders": [
+        { "channel": "whatsapp", "id": "+61 400 000 002", "person": "owner" }
+      ],
+      "staff": ["staff-ben"],
+      "model": { "provider": "ollama", "model": "qwen3:4b" },
+      "board_label": "Pho Sho",
+      "prior_request_count": 0,
+      "rate_per_hour": 30
+    }
+  ]
+}

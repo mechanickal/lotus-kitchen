@@ -212,7 +212,9 @@ def test_episodic_seed_is_valid_and_disjoint_from_the_golden_set():
     from lotus_pipeline.evals.runner import load_golden
     from lotus_pipeline.retrieval import EpisodicMemory, Example
 
-    memory = EpisodicMemory.from_seed()  # every example passes the intake schema and checks on load
+    memory = EpisodicMemory.from_seed(
+        tenant="lotus-kitchen"
+    )  # every example passes the intake schema and checks on load
     golden = {case.input for case in load_golden()}
     assert memory.examples and not golden & {example.input for example in memory.examples.values()}
     dated = memory.examples["e03"]

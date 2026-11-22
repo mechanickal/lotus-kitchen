@@ -2,7 +2,12 @@
 /**
  * Founder approval tokens: HS256 JWTs bound to one changeset and its SHA-256.
  *
- *   header {"alg":"HS256","typ":"JWT"}   claims {"cs","cs_sha256","sub","exp","jti"}
+ *   header {"alg":"HS256","typ":"JWT"}   claims {"tid","aud","cs","cs_sha256","sub","exp","jti"}
+ *
+ * "aud" names the site the approval is for. When wp-config defines LOTUS_SITE_ID, a token
+ * whose aud differs is refused, so an approval link for one client's site can never publish
+ * on another client's site (docs/ai-agency/MULTI-SITE.md). "tid" (the tenant) is checked by
+ * the orchestrator; the site only needs to know itself.
  *
  * Only HS256 is accepted and the algorithm is never taken from the token, so "alg":"none"
  * or algorithm-confusion tokens fail. Each jti can be used once: verify() checks the token,
@@ -54,6 +59,10 @@ final class Approval
         }
         if (!is_int($claims['exp'] ?? null) || $claims['exp'] <= time()) {
             return self::invalid('approval token has expired');
+        }
+        $site_id = Secrets::site_id();
+        if ($site_id !== null && ($claims['aud'] ?? null) !== $site_id) {
+            return self::invalid('approval token was issued for a different site');
         }
         if (($claims['cs'] ?? null) !== $changeset->id || ($claims['cs_sha256'] ?? null) !== $changeset->sha256) {
             return self::invalid('approval token was issued for a different changeset');

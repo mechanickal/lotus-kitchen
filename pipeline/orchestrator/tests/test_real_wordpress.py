@@ -22,6 +22,7 @@ from lotus_pipeline.state import State, Store
 from lotus_pipeline.wp_client import ApprovalRejected, Conflict, InvalidChangeset, SignatureRejected, WordPressClient
 
 URL = os.environ.get("LOTUS_WP_URL", "")
+SITE_ID = os.environ.get("LOTUS_SITE_ID", "lotus-kitchen")
 pytestmark = pytest.mark.skipif(not URL, reason="set LOTUS_WP_URL (and both secrets) to run against a real site")
 OP = {"op": "set_setting", "key": "promo_lunch", "from": "10.00", "to": "12.00"}
 
@@ -51,7 +52,15 @@ def test_settings_and_typed_errors(wp, secrets_):
         WordPressClient(URL, "x" * 64, rest_style="plain").get_settings()
 
     staged = wp.stage_changeset("cr_it_token", [OP])  # also proves both sides hash identically
-    wrong = approval.mint(secrets_.approval, cs_id=staged.id, cs_sha256="0" * 64, sub="owner", now=_now())
+    wrong = approval.mint(
+        secrets_.approval,
+        tid="lotus-kitchen",
+        aud=SITE_ID,
+        cs_id=staged.id,
+        cs_sha256="0" * 64,
+        sub="owner",
+        now=_now(),
+    )
     with pytest.raises(ApprovalRejected):
         wp.publish(staged.id, wrong)
 
@@ -64,8 +73,8 @@ def test_g01_full_lifecycle_on_real_wordpress(secrets_):
         provider=FixtureProvider("g01"),
         wp=wp,
         store=Store(),
-        catalog=Catalog.load(),
-        tenant=Tenant(site_url=URL, prior_request_count=10),
+        catalog=Catalog.load(tenant="lotus-kitchen"),
+        tenant=Tenant(site_url=URL, site_id=SITE_ID, prior_request_count=10),
         secrets_=secrets_,
         clock=SystemClock(),
     )

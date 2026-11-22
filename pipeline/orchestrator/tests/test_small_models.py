@@ -17,11 +17,11 @@ from lotus_pipeline.schema import INTAKE_API_SCHEMA, INTAKE_SCHEMA
 def test_few_shot_examples_are_shown_in_the_shape_the_model_must_reply_in():
     # Shown as {"price": 16} while the schema demanded name/value pairs, qwen3:4b never extracted
     # the price from "change the lunch promo price to $6" (it wrote "", "default" or a regex).
-    memory = EpisodicMemory.from_seed()
+    memory = EpisodicMemory.from_seed(tenant="lotus-kitchen")
     agent = IntakeAgent(
         provider=None,
         prompts=PromptLibrary(),
-        catalog=Catalog.load(),
+        catalog=Catalog.load(tenant="lotus-kitchen"),
         memory=memory,
         tenant=Tenant(),
         clock=FixedClock(datetime.fromisoformat("2026-11-05T10:00:00+08:00")),

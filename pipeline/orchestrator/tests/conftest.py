@@ -19,7 +19,7 @@ TENANT = Tenant(prior_request_count=10, staff_member_ids=("staff-ana",))
 
 @pytest.fixture
 def catalog() -> Catalog:
-    return Catalog.load()
+    return Catalog.load(tenant="lotus-kitchen")
 
 
 @pytest.fixture

@@ -93,23 +93,32 @@ class Pipeline:
         # Fast mode (for small local models): one intake sample instead of a three-sample vote, and
         # Tier 0 settings changes are judged by the deterministic preview checks alone.
         self.fast = fast
+        if catalog.tenant and catalog.tenant != tenant.tenant_id:
+            raise ValueError(f"catalog belongs to tenant {catalog.tenant!r}, not {tenant.tenant_id!r}")
         self.wp = wp
-        self.store = store
         self.catalog = catalog
         self.tenant = tenant
         self.clock = clock
         self.outbox: list[FounderMessage] = []
-        self.memory = memory or EpisodicMemory.from_seed()
+        # A shared Store is narrowed to this tenant: every read and write below is scoped to it.
+        self.store = store.for_tenant(tenant.tenant_id)
+        self.memory = memory or EpisodicMemory.from_seed(tenant=tenant.tenant_id)
         self._secrets = secrets_
         self._projector = projector
         self._on_event = on_event
         self._sleep = sleep
         self._provider = MeteredProvider(provider)
-        brand_kit = brand_kit if brand_kit is not None else Path(paths.brand_voice_path()).read_text(encoding="utf-8")
+        brand_kit = (
+            brand_kit
+            if brand_kit is not None
+            else Path(paths.brand_voice_path(tenant.tenant_id)).read_text(encoding="utf-8")
+        )
         self.intake = IntakeAgent(
             self._provider, prompts, catalog, self.memory, tenant, clock, samples=1 if fast else INTAKE_SAMPLES
         )
-        self.context = ContextAgent(self._provider, prompts, catalog, inventory or load_inventory(), wp, tenant)
+        self.context = ContextAgent(
+            self._provider, prompts, catalog, inventory or load_inventory(tenant=tenant.tenant_id), wp, tenant
+        )
         self.planner = PlannerAgent(self._provider, prompts, catalog, tenant)
         self.judge = QAJudge(self._provider, prompts, tenant, brand_kit)
         self.notifier = NotifierAgent(self._provider, prompts, tenant)
@@ -148,7 +157,13 @@ class Pipeline:
         now = unix(self.clock)
         try:
             claims = approval.verify(
-                token, self._secrets.approval, cs_id=record.changeset.id, cs_sha256=record.changeset.sha256, now=now
+                token,
+                self._secrets.approval,
+                tid=self.tenant.tenant_id,
+                aud=self.tenant.site_id,
+                cs_id=record.changeset.id,
+                cs_sha256=record.changeset.sha256,
+                now=now,
             )
         except approval.ApprovalError as exc:
             self._note(record, "approval_rejected", actor="founder", reason=str(exc))
@@ -470,6 +485,8 @@ class Pipeline:
         record.approval_jti = secrets.token_hex(16)
         return approval.mint(
             self._secrets.approval,
+            tid=self.tenant.tenant_id,
+            aud=self.tenant.site_id,
             cs_id=record.changeset.id,
             cs_sha256=record.changeset.sha256,
             sub=self.tenant.approver_id,

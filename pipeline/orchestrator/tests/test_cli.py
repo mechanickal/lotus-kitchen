@@ -32,7 +32,7 @@ def test_brief_printer_speaks_plainly() -> None:
     from lotus_pipeline.pipeline import TransitionEvent
     from lotus_pipeline.state import State
 
-    printer = BriefPrinter(Catalog.load())
+    printer = BriefPrinter(Catalog.load(tenant="lotus-kitchen"))
     understood = TransitionEvent(
         "cr_1",
         State.RECEIVED,

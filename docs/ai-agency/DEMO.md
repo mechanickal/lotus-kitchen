@@ -171,7 +171,7 @@ built-in fake site, which has different secrets.
 Other runs worth showing:
 
 ```bash
-pipeline/e2e/run_e2e.sh                               # 74 steps against the real site, 22 of them attacks: all PASS (75 with --evidence)
+pipeline/e2e/run_e2e.sh                               # 75 steps against the real site, 23 of them attacks: all PASS (76 with --evidence)
 pipeline/wordpress/tests/run.sh                       # mu-plugin integration suite on real WordPress
 (cd pipeline/orchestrator && PYTHONPATH=src python3 -m lotus_pipeline.evals)   # full golden-set scoreboard
 ```

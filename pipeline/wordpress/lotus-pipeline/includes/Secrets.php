@@ -29,6 +29,16 @@ final class Secrets
         return $secret !== null && $secret !== self::pipeline() ? $secret : null;
     }
 
+    /**
+     * This site's identity in a multi-site agency (LOTUS_SITE_ID in wp-config.php), or null when it
+     * is not set. Approval tokens carry it as "aud". It is not a secret, just a lowercase slug.
+     */
+    public static function site_id(): ?string
+    {
+        $value = defined('LOTUS_SITE_ID') ? constant('LOTUS_SITE_ID') : null;
+        return is_string($value) && preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D', $value) ? $value : null;
+    }
+
     public static function not_configured(): WP_Error
     {
         return new WP_Error('lotus_not_configured', 'The Lotus pipeline is not configured on this site.', ['status' => 503]);

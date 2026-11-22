@@ -87,9 +87,12 @@ class E2E:
         self.keys = keys
         self.evidence = evidence
         self.wp = WordPressClient(self.url, keys.pipeline)
-        self.catalog = Catalog.load()
-        self.tenant = Tenant(site_url=self.url, prior_request_count=10)  # established tenant, as the golden set assumes
-        lines = paths.golden_path().read_text(encoding="utf-8").splitlines()
+        self.catalog = Catalog.load(tenant="lotus-kitchen")
+        site_id = os.environ.get("LOTUS_SITE_ID", "lotus-kitchen")
+        self.tenant = Tenant(
+            site_url=self.url, site_id=site_id, prior_request_count=10
+        )  # established tenant, as the golden set assumes
+        lines = paths.golden_path("lotus-kitchen").read_text(encoding="utf-8").splitlines()
         self.golden = {case["id"]: case for case in map(json.loads, filter(None, lines))}
         self.report = Report()
         self._http = UrllibTransport()
@@ -385,6 +388,7 @@ class E2E:
                     staged, cs_sha256=changeset_sha256([PROMO | {"to": "120.00"}])
                 ),
                 "approval for another changeset": self.mint(other, cs_id=staged.id),
+                "approval for another client's site (aud)": self.mint(staged, aud="another-client-site"),
                 "approval signed with the pipeline secret": self.mint(staged, secret=self.keys.pipeline),
                 "expired approval": self.mint(staged, now=int(time.time()) - 8 * 24 * 3600),
                 'approval with alg "none"': _unsigned_jwt(staged),
@@ -499,7 +503,14 @@ class E2E:
         return next(m.approval_token for m in reversed(pipeline.outbox) if m.cr_id == record.cr_id and m.approval_token)
 
     def mint(self, staged: StagedChangeset, *, secret: str | None = None, **claims: Any) -> str:
-        args = {"cs_id": staged.id, "cs_sha256": staged.sha256, "sub": "owner", "now": int(time.time())} | claims
+        args = {
+            "tid": self.tenant.tenant_id,
+            "aud": self.tenant.site_id,
+            "cs_id": staged.id,
+            "cs_sha256": staged.sha256,
+            "sub": "owner",
+            "now": int(time.time()),
+        } | claims
         return approval.mint(secret or self.keys.approval, **args)
 
     def roll_back_if_published(self, cs_id: str) -> None:

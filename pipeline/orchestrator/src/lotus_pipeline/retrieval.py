@@ -118,8 +118,16 @@ def catalog_index(catalog: Catalog) -> LexicalIndex:
     return LexicalIndex(documents)
 
 
-def load_inventory(path: Path | None = None) -> dict[str, Any]:
-    return json.loads(Path(path or paths.inventory_path()).read_text(encoding="utf-8"))
+def load_inventory(path: Path | None = None, *, tenant: str | None = None) -> dict[str, Any]:
+    """Load from an explicit path or from a tenant's bundle; one of the two is required."""
+    if path is None:
+        if tenant is None:
+            raise TypeError("load_inventory needs a path or tenant=")
+        path = paths.inventory_path(tenant)
+    inventory = json.loads(Path(path).read_text(encoding="utf-8"))
+    if tenant is not None and inventory.get("tenant") != tenant:
+        raise ValueError(f"{path} belongs to tenant {inventory.get('tenant')!r}, not {tenant!r}")
+    return inventory
 
 
 def inventory_index(inventory: dict[str, Any]) -> LexicalIndex:
@@ -172,9 +180,15 @@ class EpisodicMemory:
             self.add(example)
 
     @classmethod
-    def from_seed(cls, path: Path | None = None) -> EpisodicMemory:
+    def from_seed(cls, path: Path | None = None, *, tenant: str | None = None) -> EpisodicMemory:
+        """Seed from an explicit path or from a tenant's bundle; one of the two is required.
+        Few-shot examples only ever come from the same tenant's own past requests."""
+        if path is None:
+            if tenant is None:
+                raise TypeError("EpisodicMemory.from_seed needs a path or tenant=")
+            path = paths.episodic_seed_path(tenant)
         examples = []
-        for line in Path(path or paths.episodic_seed_path()).read_text(encoding="utf-8").splitlines():
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
             if line.strip():
                 row = json.loads(line)
                 examples.append(Example(row["id"], row["input"], row["output"], row.get("now")))

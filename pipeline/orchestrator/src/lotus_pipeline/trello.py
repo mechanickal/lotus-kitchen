@@ -68,8 +68,10 @@ class InMemoryTrello:
 
     cards: dict[str, str] = field(default_factory=dict)  # cr_id -> list name
     history: list[tuple[str, str]] = field(default_factory=list)
+    labels: dict[str, str] = field(default_factory=dict)  # cr_id -> tenant (the client's lane on a shared board)
 
     def project(self, record: Record) -> None:
+        self.labels.setdefault(record.cr_id, record.tenant_id)
         target = LIST_FOR_STATE[record.state]
         if self.cards.get(record.cr_id) != target:
             self.cards[record.cr_id] = target
@@ -81,13 +83,23 @@ class TrelloHttpProjector:
 
     `list_ids` maps the list names above to Trello list ids. Credentials go in
     the Authorization header so they never appear in URLs or proxy logs.
+    `label_ids` maps tenant ids to Trello label ids: on the agency's one shared board each
+    client's cards carry that client's label, which is what staff filter their lanes by.
     """
 
     API = "https://api.trello.com/1"
 
-    def __init__(self, api_key: str, token: str, list_ids: dict[str, str], timeout: float = 10.0):
+    def __init__(
+        self,
+        api_key: str,
+        token: str,
+        list_ids: dict[str, str],
+        timeout: float = 10.0,
+        label_ids: dict[str, str] | None = None,
+    ):
         self._auth = f'OAuth oauth_consumer_key="{api_key}", oauth_token="{token}"'
         self._list_ids = list_ids
+        self._label_ids = label_ids or {}
         self._timeout = timeout
         self.card_ids: dict[str, str] = {}
 
@@ -96,7 +108,10 @@ class TrelloHttpProjector:
         card_id = self.card_ids.get(record.cr_id)
         if card_id is None:
             title = f"{record.cr_id}: {record.request.intent if record.request else 'new request'}"
-            card = self._call("POST", "/cards", {"idList": list_id, "name": title})
+            fields = {"idList": list_id, "name": title}
+            if record.tenant_id in self._label_ids:
+                fields["idLabels"] = self._label_ids[record.tenant_id]
+            card = self._call("POST", "/cards", fields)
             self.card_ids[record.cr_id] = card["id"]
         else:
             self._call("PUT", f"/cards/{card_id}", {"idList": list_id})

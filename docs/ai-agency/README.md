@@ -10,7 +10,7 @@
 | RAG data | [§5 RAG data](#5-rag-data), seed data in [`rag/lotus-kitchen/`](rag/lotus-kitchen/) |
 | What runs today | [Reference implementation](#reference-implementation-what-is-real-today): mu-plugin, orchestrator, evals, end-to-end run, screenshots |
 | Slide-ready diagrams | [`diagrams/`](diagrams/) (PNG renders of every Mermaid chart below) |
-| Many clients (design) | [`MULTI-SITE.md`](MULTI-SITE.md): one shared pipeline for many separate client sites, with per-client isolation |
+| Many clients | [`MULTI-SITE.md`](MULTI-SITE.md): one shared pipeline for many separate client sites, with per-client isolation (core built). [`PORTING.md`](PORTING.md): the port-in contract for new or migrated clients, and the rules for porting features |
 | Hard questions, answered | [`INTERVIEW-QA.md`](INTERVIEW-QA.md) |
 
 ## TL;DR
@@ -42,7 +42,8 @@ The deterministic half of this design runs end to end against a real WordPress 7
 | Founder gateway (WhatsApp/email, founder login, Approve endpoint) | – | Design only. The CLI stands in for it. |
 | Speech-to-text + number normaliser | – | Design only |
 | QA screenshots, link check, axe, visual diff | – | Design only. QA compares the live and preview text of every affected page (check D5 plus the A4 judge); the e2e takes screenshots as evidence, not as a QA gate. |
-| Postgres + RLS, pgvector, secrets manager, object store, multi-tenancy | – | Design only. The reference is single-tenant on SQLite. |
+| Multi-tenancy | `pipeline/orchestrator/src/lotus_pipeline/tenancy/` | Built: tenant registry, per-site secrets, per-tenant bundles, tenant-scoped store with cross-tenant triggers, `tid`/`aud` approvals checked by the plugin, per-tenant job queues with round-robin workers, shared model gate, gateway logic, port-in checker. Two demo tenants. See [`MULTI-SITE.md`](MULTI-SITE.md). |
+| Postgres + RLS, pgvector, secrets manager, object store | – | Design only. The reference runs on SQLite; its triggers stand in for row-level security. |
 | CI, tracing, cost dashboards | – | Design only. There is no CI pipeline in this repo; the commands below are run by hand. |
 
 ### How to run

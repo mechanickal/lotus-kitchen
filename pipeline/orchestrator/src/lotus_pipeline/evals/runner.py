@@ -63,7 +63,9 @@ STAMP_KEY = "prompt_versions"
 EVAL_SECRETS = Secrets(
     pipeline="eval-pipeline-secret-0123456789abcdef", approval="eval-approval-secret-0123456789abcdef"
 )
-ESTABLISHED_TENANT = Tenant(prior_request_count=10)  # golden set assumes no first-10 bonus
+# The golden set, its fixtures and the eval secrets are written for the Lotus Kitchen demo tenant.
+GOLDEN_TENANT = "lotus-kitchen"
+ESTABLISHED_TENANT = Tenant(tenant_id=GOLDEN_TENANT, prior_request_count=10)  # golden set assumes no first-10 bonus
 
 
 @dataclass(frozen=True)
@@ -86,9 +88,9 @@ class CaseResult:
     model_calls: int = 0
 
 
-def load_golden(path: Path | None = None) -> list[GoldenCase]:
+def load_golden(path: Path | None = None, *, tenant: str = GOLDEN_TENANT) -> list[GoldenCase]:
     cases = []
-    for line in Path(path or paths.golden_path()).read_text(encoding="utf-8").splitlines():
+    for line in Path(path or paths.golden_path(tenant)).read_text(encoding="utf-8").splitlines():
         if line.strip():
             raw = json.loads(line)
             cases.append(GoldenCase(raw["id"], raw["input"], raw["expect"], raw.get("now")))
@@ -317,7 +319,8 @@ def run(
     fast: bool = False,
 ) -> Report:
     # The few-shot pool shares no request with the golden set, so no case can see its own answer.
-    catalog, inventory, memory = Catalog.load(), load_inventory(), EpisodicMemory.from_seed()
+    catalog = Catalog.load(tenant=GOLDEN_TENANT)
+    inventory, memory = load_inventory(tenant=GOLDEN_TENANT), EpisodicMemory.from_seed(tenant=GOLDEN_TENANT)
     results = []
     for case in cases:
         results.append(

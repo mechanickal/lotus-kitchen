@@ -500,6 +500,15 @@ class ApprovalTests(LotusTestCase):
         self.assertPublishRejected(approval_token(APPROVAL_SECRET, self.staged["id"], "0" * 64))
         self.assertPublishRejected(approval_token(APPROVAL_SECRET, other["id"], other["sha256"]))
 
+    def test_token_for_another_clients_site_is_rejected(self):
+        # Multi-tenant: an approval for another site (aud) fails here even when signed with this site's key.
+        self.assertPublishRejected(
+            approval_token(APPROVAL_SECRET, self.staged["id"], self.staged["sha256"], aud="another-client-site")
+        )
+
+    def test_token_without_a_site_is_rejected(self):
+        self.assertPublishRejected(approval_token(APPROVAL_SECRET, self.staged["id"], self.staged["sha256"], aud=None))
+
     def test_expired_token_is_rejected(self):
         self.assertPublishRejected(self.approve(self.staged, exp=int(time.time()) - 1))
 

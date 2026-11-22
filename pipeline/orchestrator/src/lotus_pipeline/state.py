@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -146,6 +147,7 @@ CREATE TABLE IF NOT EXISTS change_requests (
 CREATE TABLE IF NOT EXISTS checkpoints (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     cr_id TEXT NOT NULL REFERENCES change_requests(cr_id),
+    tenant_id TEXT NOT NULL,
     state TEXT NOT NULL,
     at INTEGER NOT NULL,
     data TEXT NOT NULL
@@ -153,6 +155,7 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     cr_id TEXT NOT NULL REFERENCES change_requests(cr_id),
+    tenant_id TEXT NOT NULL,
     at INTEGER NOT NULL,
     actor TEXT NOT NULL,
     action TEXT NOT NULL,
@@ -162,6 +165,7 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE TABLE IF NOT EXISTS used_approvals (
     jti TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
     exp INTEGER NOT NULL,
     used_at INTEGER NOT NULL
 );
@@ -169,6 +173,10 @@ CREATE TABLE IF NOT EXISTS processed_webhooks (
     action_id TEXT PRIMARY KEY,
     processed_at INTEGER NOT NULL
 );
+"""
+# The SQLite stand-in for Postgres row-level security: the database itself refuses a row that names one
+# tenant but points at another tenant's change request, and a change request can never change tenant.
+_TRIGGERS = """
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit
     BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit
@@ -177,20 +185,70 @@ CREATE TRIGGER IF NOT EXISTS checkpoints_no_update BEFORE UPDATE ON checkpoints
     BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS checkpoints_no_delete BEFORE DELETE ON checkpoints
     BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS change_requests_tenant_fixed BEFORE UPDATE OF tenant_id ON change_requests
+    WHEN NEW.tenant_id IS NOT OLD.tenant_id
+    BEGIN SELECT RAISE(ABORT, 'a change request cannot move to another tenant'); END;
+CREATE TRIGGER IF NOT EXISTS audit_same_tenant BEFORE INSERT ON audit
+    WHEN NEW.tenant_id IS NOT (SELECT tenant_id FROM change_requests WHERE cr_id = NEW.cr_id)
+    BEGIN SELECT RAISE(ABORT, 'audit row names another tenant'); END;
+CREATE TRIGGER IF NOT EXISTS checkpoints_same_tenant BEFORE INSERT ON checkpoints
+    WHEN NEW.tenant_id IS NOT (SELECT tenant_id FROM change_requests WHERE cr_id = NEW.cr_id)
+    BEGIN SELECT RAISE(ABORT, 'checkpoint row names another tenant'); END;
 """
+# Databases written before tenants had their own rows: (table, how to fill tenant_id for old rows).
+_LEGACY_TENANT_COLUMNS = (
+    ("checkpoints", "(SELECT tenant_id FROM change_requests c WHERE c.cr_id = checkpoints.cr_id)"),
+    ("audit", "(SELECT tenant_id FROM change_requests c WHERE c.cr_id = audit.cr_id)"),
+    ("used_approvals", None),  # a jti alone does not say whose it was; old ones keep '' and stay spent
+)
+
+
+class CrossTenantAccess(PermissionError):
+    """A tenant-scoped store was asked to touch another tenant's data."""
 
 
 class Store:
+    """SQLite persistence for change requests, shared by every tenant in one process.
+
+    `Store(path)` is the unscoped (operator) view. `store.for_tenant(tenant_id)` returns a view
+    over the same database in which every read is filtered to that tenant and every write must
+    belong to it; a change request of another tenant reads as missing (KeyError), the way a row
+    hidden by row-level security does. Pipelines only ever hold a scoped view.
+    """
+
     def __init__(self, path: str = ":memory:"):
-        self._db = sqlite3.connect(path)
+        # Workers share one store across threads; every call holds the lock for one short transaction.
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._lock = threading.RLock()
+        self._tenant: str | None = None
         self._db.execute("PRAGMA foreign_keys = ON")
-        self._db.executescript(_SCHEMA)
+        with self._lock:
+            self._db.executescript(_SCHEMA)
+            self._migrate()
+            self._db.executescript(_TRIGGERS)
+
+    @property
+    def tenant_id(self) -> str | None:
+        """The tenant this view is scoped to, or None for the operator view."""
+        return self._tenant
+
+    def for_tenant(self, tenant_id: str) -> Store:
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        if self._tenant is not None:
+            if self._tenant != tenant_id:
+                raise CrossTenantAccess(f"store scoped to {self._tenant!r} cannot be used for {tenant_id!r}")
+            return self
+        view = object.__new__(Store)
+        view._db, view._lock, view._tenant = self._db, self._lock, tenant_id
+        return view
 
     def close(self) -> None:
         self._db.close()
 
     def create(self, record: Record, *, actor: str) -> None:
-        with self._db:
+        self._own(record.tenant_id)
+        with self._lock, self._db:
             self._db.execute(
                 "INSERT INTO change_requests (cr_id, tenant_id, state, idempotency_key, parent_id, created_at,"
                 " updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -208,11 +266,12 @@ class Store:
             self._append(record, actor=actor, action="received", source=None, detail={"source": record.source})
 
     def transition(self, record: Record, target: State, *, actor: str, at: int, detail: dict[str, Any]) -> None:
+        self._own(record.tenant_id)
         source = record.state
         check_transition(source, target)
         record.state, record.updated_at = target, at
         try:
-            with self._db:
+            with self._lock, self._db:
                 self._save(record)
                 self._append(record, actor=actor, action="transition", source=source, detail=detail)
         except sqlite3.Error:
@@ -221,60 +280,92 @@ class Store:
 
     def checkpoint(self, record: Record, *, actor: str, action: str, at: int, detail: dict[str, Any]) -> None:
         """Persist an in-state update (e.g. a re-plan while Planned) with its own audit entry."""
+        self._own(record.tenant_id)
         record.updated_at = at
-        with self._db:
+        with self._lock, self._db:
             self._save(record)
             self._append(record, actor=actor, action=action, source=record.state, detail=detail)
 
     def get(self, cr_id: str) -> Record:
-        row = self._db.execute("SELECT data FROM change_requests WHERE cr_id = ?", (cr_id,)).fetchone()
+        row = self._one(f"SELECT data FROM change_requests WHERE cr_id = ?{self._and_tenant()}", self._params((cr_id,)))
         if row is None:
             raise KeyError(cr_id)
         return _load(row[0])
 
+    def tenant_of(self, cr_id: str) -> str:
+        """Which tenant a change request belongs to (operator view: e.g. routing a staff command)."""
+        row = self._one(
+            f"SELECT tenant_id FROM change_requests WHERE cr_id = ?{self._and_tenant()}", self._params((cr_id,))
+        )
+        if row is None:
+            raise KeyError(cr_id)
+        return row[0]
+
     def by_idempotency_key(self, tenant_id: str, key: str) -> list[Record]:
-        parent = self._db.execute(
+        self._own(tenant_id)
+        parent = self._one(
             "SELECT cr_id FROM change_requests WHERE tenant_id = ? AND idempotency_key = ?", (tenant_id, key)
-        ).fetchone()
+        )
         if parent is None:
             return []
-        rows = self._db.execute(
-            "SELECT data FROM change_requests WHERE cr_id = ? OR parent_id = ? ORDER BY created_at, rowid",
-            (parent[0], parent[0]),
-        ).fetchall()
+        rows = self._all(
+            "SELECT data FROM change_requests WHERE tenant_id = ? AND (cr_id = ? OR parent_id = ?)"
+            " ORDER BY created_at, rowid",
+            (tenant_id, parent[0], parent[0]),
+        )
         return [_load(row[0]) for row in rows]
 
     def in_state(self, state: State) -> list[Record]:
-        rows = self._db.execute("SELECT data FROM change_requests WHERE state = ? ORDER BY rowid", (state.value,))
+        rows = self._all(
+            f"SELECT data FROM change_requests WHERE state = ?{self._and_tenant()} ORDER BY rowid",
+            self._params((state.value,)),
+        )
         return [_load(row[0]) for row in rows]
 
     def count_requests(self, tenant_id: str) -> int:
-        return self._db.execute("SELECT COUNT(*) FROM change_requests WHERE tenant_id = ?", (tenant_id,)).fetchone()[0]
+        self._own(tenant_id)
+        return self._one("SELECT COUNT(*) FROM change_requests WHERE tenant_id = ?", (tenant_id,))[0]
+
+    def tenants(self) -> list[str]:
+        """Tenants with at least one change request (operator view; a scoped view sees only itself)."""
+        rows = self._all(
+            f"SELECT DISTINCT tenant_id FROM change_requests WHERE 1 = 1{self._and_tenant()}", self._params(())
+        )
+        return sorted(row[0] for row in rows)
 
     def audit(self, cr_id: str) -> list[AuditEntry]:
-        rows = self._db.execute(
-            "SELECT id, cr_id, at, actor, action, from_state, to_state, detail FROM audit WHERE cr_id = ? ORDER BY id",
-            (cr_id,),
+        rows = self._all(
+            "SELECT id, cr_id, at, actor, action, from_state, to_state, detail FROM audit"
+            f" WHERE cr_id = ?{self._and_tenant()} ORDER BY id",
+            self._params((cr_id,)),
         )
         return [AuditEntry(*row[:7], detail=json.loads(row[7])) for row in rows]
 
     def checkpoints(self, cr_id: str) -> list[tuple[str, Record]]:
-        rows = self._db.execute("SELECT state, data FROM checkpoints WHERE cr_id = ? ORDER BY id", (cr_id,))
+        rows = self._all(
+            f"SELECT state, data FROM checkpoints WHERE cr_id = ?{self._and_tenant()} ORDER BY id",
+            self._params((cr_id,)),
+        )
         return [(state, _load(data)) for state, data in rows]
 
     def consume_approval(self, jti: str, exp: int, at: int) -> bool:
-        """Record a used approval jti. False if it was used before (replay)."""
+        """Record a used approval jti for this view's tenant. False if it was used before (replay)."""
+        tenant = self._require_scope("consume_approval")
         try:
-            with self._db:
-                self._db.execute("INSERT INTO used_approvals (jti, exp, used_at) VALUES (?, ?, ?)", (jti, exp, at))
+            with self._lock, self._db:
+                self._db.execute(
+                    "INSERT INTO used_approvals (jti, tenant_id, exp, used_at) VALUES (?, ?, ?, ?)",
+                    (jti, tenant, exp, at),
+                )
         except sqlite3.IntegrityError:
             return False
         return True
 
     def claim_webhook_action(self, action_id: str, at: int) -> bool:
-        """Record a processed Trello action id. False if it was processed before (a replay)."""
+        """Record a processed Trello action id. False if it was processed before (a replay).
+        The agency board is shared by all tenants, so action ids are global."""
         try:
-            with self._db:
+            with self._lock, self._db:
                 self._db.execute(
                     "INSERT INTO processed_webhooks (action_id, processed_at) VALUES (?, ?)", (action_id, at)
                 )
@@ -282,22 +373,63 @@ class Store:
             return False
         return True
 
+    # --- scoping helpers ---------------------------------------------------------------------------
+
+    def _own(self, tenant_id: str) -> None:
+        if self._tenant is not None and tenant_id != self._tenant:
+            raise CrossTenantAccess(f"store scoped to {self._tenant!r} refused data of tenant {tenant_id!r}")
+
+    def _require_scope(self, what: str) -> str:
+        if self._tenant is None:
+            raise CrossTenantAccess(f"{what} needs a tenant-scoped store (store.for_tenant(...))")
+        return self._tenant
+
+    def _and_tenant(self) -> str:
+        # The tenant id is bound as a parameter by _one/_all, never formatted into the SQL.
+        return "" if self._tenant is None else " AND tenant_id = ?"
+
+    def _params(self, params: tuple[Any, ...]) -> tuple[Any, ...]:
+        return params if self._tenant is None else (*params, self._tenant)
+
+    def _one(self, sql: str, params: tuple[Any, ...]) -> Any:
+        with self._lock:
+            return self._db.execute(sql, params).fetchone()
+
+    def _all(self, sql: str, params: tuple[Any, ...]) -> list[Any]:
+        with self._lock:
+            return self._db.execute(sql, params).fetchall()
+
+    def _migrate(self) -> None:
+        """Add tenant_id to tables written before it existed, filling it in from the change request."""
+        for table, fill in _LEGACY_TENANT_COLUMNS:
+            columns = {row[1] for row in self._db.execute(f"PRAGMA table_info({table})")}
+            if "tenant_id" in columns:
+                continue
+            with self._db:
+                # The append-only triggers would block the backfill; they are recreated right after.
+                self._db.execute(f"DROP TRIGGER IF EXISTS {table}_no_update")
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT ''")
+                if fill:
+                    self._db.execute(f"UPDATE {table} SET tenant_id = COALESCE({fill}, '')")
+
     def _save(self, record: Record) -> None:
         data = _dump(record)
         self._db.execute(
-            "UPDATE change_requests SET state = ?, updated_at = ?, data = ? WHERE cr_id = ?",
-            (record.state.value, record.updated_at, data, record.cr_id),
+            "UPDATE change_requests SET state = ?, updated_at = ?, data = ? WHERE cr_id = ? AND tenant_id = ?",
+            (record.state.value, record.updated_at, data, record.cr_id, record.tenant_id),
         )
         self._db.execute(
-            "INSERT INTO checkpoints (cr_id, state, at, data) VALUES (?, ?, ?, ?)",
-            (record.cr_id, record.state.value, record.updated_at, data),
+            "INSERT INTO checkpoints (cr_id, tenant_id, state, at, data) VALUES (?, ?, ?, ?, ?)",
+            (record.cr_id, record.tenant_id, record.state.value, record.updated_at, data),
         )
 
     def _append(self, record: Record, *, actor: str, action: str, source: State | None, detail: dict[str, Any]) -> None:
         self._db.execute(
-            "INSERT INTO audit (cr_id, at, actor, action, from_state, to_state, detail) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO audit (cr_id, tenant_id, at, actor, action, from_state, to_state, detail)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.cr_id,
+                record.tenant_id,
                 record.updated_at,
                 actor,
                 action,

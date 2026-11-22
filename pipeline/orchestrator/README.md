@@ -20,7 +20,7 @@ cd pipeline/orchestrator
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev,llm]'        # llm: the Anthropic SDK (its tests use a stub client, no network)
 
-pytest                             # 237 offline tests (3 more are opt-in, against a real WordPress)
+pytest                             # 318 offline tests (3 more are opt-in, against a real WordPress)
 python -m lotus_pipeline.evals     # golden-set regression + gates (exit 1 on failure, so CI can gate on it)
 
 # One request end to end against the fake site, replaying golden case g01:
@@ -30,11 +30,30 @@ python -m lotus_pipeline rollback <cr_id>
 python -m lotus_pipeline audit <cr_id>
 ```
 
-Demo state (SQLite store plus the fake site) lives in `$LOTUS_STATE_DIR`
-(default `~/.local/state/lotus-pipeline`); delete it to start over.
+Every command runs for one tenant from the registry (`docs/ai-agency/tenants.json`):
+`--tenant <id>`, else `$LOTUS_TENANT`, else `lotus-kitchen`. Demo state (SQLite store
+plus the fake site) lives in `$LOTUS_STATE_DIR/<tenant>/` (default
+`~/.local/state/lotus-pipeline`); delete it to start over.
 `--wp https://your-site --rest-style plain|pretty` targets a real WordPress
-with the mu-plugin, and needs `LOTUS_PIPELINE_SECRET` and
-`LOTUS_APPROVAL_SECRET` (the same values as in `wp-config.php`).
+with the mu-plugin (`--wp site` uses the tenant's registered URL), and needs the
+tenant's secrets: `LOTUS_<TENANT>_PIPELINE_SECRET` and `LOTUS_<TENANT>_APPROVAL_SECRET`
+(e.g. `LOTUS_PHO_SHO_...`), the same values as in that site's `wp-config.php`. Without
+`--tenant`, the single-site `LOTUS_PIPELINE_SECRET` / `LOTUS_APPROVAL_SECRET` also work.
+
+### Many tenants
+
+```bash
+python -m lotus_pipeline tenants list                       # tenants in the registry
+python -m lotus_pipeline tenants check pho-sho              # port-in contract: registry + bundle + secrets
+python -m lotus_pipeline demo 'change the lunch promo price to $12' --case g01 --tenant pho-sho --brief
+```
+
+`lotus_pipeline/tenancy/` holds the multi-tenant layer: registry, vault, bundles,
+`PipelineFactory.pipeline_for(tenant_id)`, per-tenant job queues with round-robin workers,
+the shared model gate, the gateway and the port-in checker. `tests/test_multitenant.py`
+plays one tenant trying to read, change or approve another's work. Design:
+[`MULTI-SITE.md`](../../docs/ai-agency/MULTI-SITE.md); bringing clients in and porting
+features: [`PORTING.md`](../../docs/ai-agency/PORTING.md).
 
 ### Against a real WordPress
 
@@ -142,9 +161,10 @@ re-recording the fixtures.
 | `risk.py` | §2.8 | The weights table exactly; route = `agency_review` if score ≥ 50 or Tier 2, `clarify` if entities are missing; injection detector for founder text, retrieved post text and the rendered preview |
 | `checks.py`, `agents/qa.py` | A4 | Deterministic preview checks (reachable, `noindex` + `no-store`, change visible, live site unchanged, only planned text changed) then the rubric judge, which reads the live and preview text of every affected page, the code-computed diff and the brand kit; "overall" is derived from the criteria in code |
 | `agents/notifier.py` | A5 | Model fills four slots; code renders the list of every change the approval publishes and the preview/approve/change links; whole-token read-back of every price, time, number and date |
-| `approval.py` | §1.2 #6 | HS256 approval JWT bound to changeset id + SHA-256, `exp`, single-use `jti`; rejects any other `alg` |
+| `approval.py` | §1.2 #6 | HS256 approval JWT bound to tenant (`tid`), site (`aud`), changeset id + SHA-256, `exp`, single-use `jti`; rejects any other `alg` |
 | `wp_client.py` | §2.6 | Signed `lotus/v1` client (urllib), pretty or `?rest_route=` URLs, verifies the server's SHA-256, typed errors (incl. retryable `Busy` and `TransportError`); fetches only same-origin URLs (the preview URL is built from the token, redirects followed only on the site, responses capped) |
-| `state.py` | §2.4 | Explicit transition table, SQLite: record + checkpoint per transition + append-only audit (triggers), used-`jti` table |
+| `state.py` | §2.4 | Explicit transition table, SQLite: record + checkpoint per transition + append-only audit (triggers), used-`jti` table; `for_tenant()` views and triggers that refuse cross-tenant rows |
+| `tenancy/` | MULTI-SITE.md | Registry, vault, bundles, `pipeline_for(tenant_id)`, job queue + workers, model gate, rate limit, circuit breaker, gateway, port-in checker |
 | `pipeline.py` | §2.3–§2.5 | The orchestrator nodes, rework caps, idempotent intake, founder/staff entry points, smoke test and auto-rollback |
 | `trello.py` | §2.4 | Projection of states onto lists; `verify_trello_webhook`; staff commands only from staff ids and only for legal transitions, each action id processed once, stale actions refused; card text never read |
 | `fake_wp.py` | §2.6 | In-process fake of the mu-plugin and theme (signatures, staging, preview, publish, rollback, drift) |

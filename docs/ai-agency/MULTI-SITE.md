@@ -1,7 +1,9 @@
 # Multi-site architecture: many clients, one pipeline
 
-**Status: design.** Nothing on this page is built yet unless it says so. It builds on the single-site
-pipeline in [README.md](README.md), which runs one client (Lotus Kitchen) end to end today.
+**Status: core built** (build order steps 1 to 3, branch `food-court`). The tenancy layer is in
+`pipeline/orchestrator/src/lotus_pipeline/tenancy/`; the tables below say what is built and what is
+still planned. Two demo tenants run on it: Lotus Kitchen and Pho Sho Noodle Bar. How to bring a client in
+(the port-in contract) and the rules for porting features onto this branch are in [PORTING.md](PORTING.md).
 
 ![Multi-site architecture](diagrams/lotus-multisite.png)
 
@@ -55,17 +57,17 @@ requests are not designed here).
 
 | Component | What it does | Status |
 |---|---|---|
-| **Gateway** | Authenticates the sender, maps them to a tenant, rate-limits per tenant, turns the message into a job | planned (the CLI stands in today) |
-| **Tenant registry** | Source of truth for every tenant: name, site URL, time zone, currency, approvers, staff, autonomy level, model choice, status (active / paused) | planned (one hard-coded tenant today) |
-| **Secrets vault** | Per-site pipeline + approval secrets at `tenants/<id>/wp`, rotated per site | planned (one pair from environment variables today) |
-| **Job queue** | One first-in-first-out queue per tenant; workers take jobs round-robin across tenants so no client starves | planned |
-| **Workers** | Stateless. For each job: load that tenant from the registry, build its pipeline, run the request to the next human wait, save | planned (the pipeline itself is built) |
-| **Shared model** | Ollama on one GPU (or Claude). A concurrency limit protects the GPU; per-tenant model choice in the registry | built (one model, no limit yet) |
-| **Pipeline** | Agents, compiler, risk router, QA, publisher: unchanged, now always constructed for one tenant | built |
-| **Tenant bundles** | Catalog, inventory, brand kit, memory and golden set per tenant. Few-shot examples come only from the same tenant's past requests | built for one tenant (`docs/ai-agency/rag/<tenant>/`) |
-| **State store** | Postgres with row-level security on `tenant_id` for change requests, checkpoints, audit, approvals and RAG chunks | planned (SQLite with `tenant_id` today) |
-| **Staff dashboard** | One agency board with a lane or label per client; staff see only the clients they are assigned to | planned (Trello projection built, one board) |
-| **WordPress sites** | One install per tenant, each with the `lotus/v1` plugin, its own secrets and its own site id | built (per-site already) |
+| **Gateway** | Authenticates the sender, maps them to a tenant, rate-limits per tenant, turns the message into a job | built as a library (`tenancy/gateway.py`): sender → tenant, per-tenant rate limit, tenant links, staff routing; the HTTP/WhatsApp layer is planned |
+| **Tenant registry** | Source of truth for every tenant: name, site URL, time zone, currency, approvers, staff, autonomy level, model choice, status (active / paused) | built (`tenancy/registry.py`, `docs/ai-agency/tenants.json`); autonomy level is planned |
+| **Secrets vault** | Per-site pipeline + approval secrets at `tenants/<id>/wp`, rotated per site | built (`tenancy/vault.py`): per-tenant environment variables or an owner-only file vault; shared pairs refused |
+| **Job queue** | One first-in-first-out queue per tenant; workers take jobs round-robin across tenants so no client starves | built (`tenancy/jobs.py`, SQLite): one job at a time per tenant, round-robin, dedupe, bearer tokens kept out of the database |
+| **Workers** | Stateless. For each job: load that tenant from the registry, build its pipeline, run the request to the next human wait, save | built (`tenancy/jobs.py`); per-site circuit breaker included; running them as a service is planned |
+| **Shared model** | Ollama on one GPU (or Claude). A concurrency limit protects the GPU; per-tenant model choice in the registry | built: `ModelGate` (one Ollama call at a time by default) in front of each tenant's provider; per-tenant model choice in the registry |
+| **Pipeline** | Agents, compiler, risk router, QA, publisher: unchanged, now always constructed for one tenant | built; always constructed by `PipelineFactory.pipeline_for(tenant_id)` |
+| **Tenant bundles** | Catalog, inventory, brand kit, memory and golden set per tenant. Few-shot examples come only from the same tenant's past requests | built (`tenancy/bundle.py`) for two tenants; a file naming another tenant is refused |
+| **State store** | Postgres with row-level security on `tenant_id` for change requests, checkpoints, audit, approvals and RAG chunks | SQLite with tenant-scoped views and triggers that refuse cross-tenant rows; Postgres + RLS planned |
+| **Staff dashboard** | One agency board with a lane or label per client; staff see only the clients they are assigned to | Trello cards labelled per tenant; staff commands checked against the card's own tenant; dashboard planned |
+| **WordPress sites** | One install per tenant, each with the `lotus/v1` plugin, its own secrets and its own site id | built: `LOTUS_SITE_ID` in wp-config, approvals for another site refused |
 
 ## 5. One request, start to finish
 
@@ -83,21 +85,22 @@ requests are not designed here).
 
 ## 6. What changes in the code
 
-The pipeline needs no new logic. The work is replacing every "there is only one site" assumption:
+The pipeline needed no new logic. The work was replacing every "there is only one site" assumption:
 
-| Today (single site) | Change |
+| Was (single site) | Now |
 |---|---|
-| `cli.py` builds one pipeline with the hard-coded `DEMO_TENANT` | A `pipeline_for(tenant_id)` factory reads the registry; the CLI gets `--tenant` |
-| `config.Secrets.from_env()` reads one secret pair | Look up the pair for the tenant's site in the vault |
-| `paths.py` defaults every path to `lotus-kitchen` | Tenant becomes a required argument everywhere |
-| `Catalog.load()`, `load_inventory()`, `EpisodicMemory.from_seed()` default to the one tenant | Loaded from the tenant's bundle |
-| Approval tokens carry changeset id, hash, approver, expiry, token id | Add `tid` (tenant) and `aud` (site id); verify both |
-| `used_approvals` table has no tenant column | Add `tenant_id` |
-| WordPress plugin knows its secrets but not its own identity | Add a `LOTUS_SITE_ID` constant; refuse approvals whose `aud` differs |
-| `Tenant.prior_request_count` is a constant | Counted from the tenant's own history |
-| Trello projector has one list mapping | Per-tenant lane or label from the registry |
-| `OllamaProvider` has no concurrency limit | Shared limit (e.g. 1 to 2 calls at once on an 8 GB GPU) |
-| `dev-env.sh` runs one site | Already takes `PORT` and `LOTUS_WP_DIR`, so two sites can run side by side for a demo |
+| `cli.py` built one pipeline with the hard-coded `DEMO_TENANT` | `PipelineFactory.pipeline_for(tenant_id)` reads the registry; the CLI has `--tenant`, `tenants list` and `tenants check`, and keeps each tenant's demo state in its own folder |
+| `config.Secrets.from_env()` read one secret pair | The vault returns the tenant's own pair (`LOTUS_<TENANT>_..._SECRET` or `<vault>/<tenant>/wp.json`) |
+| `paths.py` defaulted every path to `lotus-kitchen` | Tenant is a required argument; tenant ids must be slugs (no path tricks) |
+| `Catalog.load()`, `load_inventory()`, `EpisodicMemory.from_seed()` defaulted to the one tenant | They need `tenant=` or a path, and refuse a file that names another tenant |
+| Approval tokens carried changeset id, hash, approver, expiry, token id | They also carry `tid` (tenant) and `aud` (site id); the pipeline checks both, the fake site and the plugin check `aud` |
+| `used_approvals`, `audit`, `checkpoints` had no tenant column | All have `tenant_id`; triggers refuse audit or checkpoint rows that name another tenant, and a change request cannot change tenant; old databases are migrated on open |
+| The store returned any row to anyone | `store.for_tenant(tid)` filters every read and refuses every write for other tenants; the pipeline only ever holds that view |
+| WordPress plugin knew its secrets but not its own identity | `LOTUS_SITE_ID` in wp-config; approvals whose `aud` differs are refused (`dev-env.sh` sets it) |
+| `Tenant.prior_request_count` was a constant | Comes from the registry (migrated history) plus the tenant's own count in the store |
+| Trello projector had one list mapping | Cards carry the tenant's label (`label_ids` in `TrelloHttpProjector`) |
+| `OllamaProvider` had no concurrency limit | `ModelGate` + `LimitedProvider`, shared by every tenant on the same backend |
+| `dev-env.sh` ran one site | Also takes `LOTUS_SITE_ID`, so two sites run side by side with `PORT` and `LOTUS_WP_DIR` |
 
 Already in place: every change request row has a `tenant_id`, idempotency keys are unique per tenant,
 prompts are rendered with the tenant's name and settings, and the WordPress plugin and its tests are
@@ -125,10 +128,12 @@ busy tenants use the Claude provider through their registry entry.
 
 ## 9. Build order
 
-1. **Tenant registry + per-tenant wiring:** factory, `--tenant` in the CLI, per-tenant secrets and paths,
+Steps 1 to 3 are built; step 4 is listed as open items in [PORTING.md](PORTING.md#part-c-open-items-feature-sized).
+
+1. **Tenant registry + per-tenant wiring (built):** factory, `--tenant` in the CLI, per-tenant secrets and paths,
    a second demo tenant with its own bundle, and two local WordPress sites side by side.
-2. **Isolation checks:** `tid` and `aud` in approval tokens, `LOTUS_SITE_ID` in the plugin, tenant id on
+2. **Isolation checks (built):** `tid` and `aud` in approval tokens, `LOTUS_SITE_ID` in the plugin, tenant id on
    every table, and tests that try cross-tenant access.
-3. **Queue and workers:** per-tenant queues, round-robin workers, the shared model limit.
-4. **Production pieces:** Postgres with row-level security, the gateway with sender-to-tenant mapping,
+3. **Queue and workers (built):** per-tenant queues, round-robin workers, the shared model limit.
+4. **Production pieces (open; the gateway logic is built, its HTTP layer is not):** Postgres with row-level security, the gateway with sender-to-tenant mapping,
    the per-client staff dashboard, and an onboarding script for new clients.
